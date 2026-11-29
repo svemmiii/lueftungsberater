@@ -14,6 +14,7 @@ from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN, INTEGRATION_VERSION
 from .remote import RemoteData
+from .language_packs import message
 
 _LEGACY_REMOTE_PREFIXES = ("remote_ha:", "remote_advisor:")
 _REMOTE_ROOM_PREFIX = "remote_room:"
@@ -22,13 +23,13 @@ _TOPOLOGY_SIGNATURES = "remote_topology_signatures"
 _REMOTE_CLEANUP_DONE = "remote_topology_cleanup_done"
 
 
-def _topology_signature(data: RemoteData) -> tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]:
+def _topology_signature(data: RemoteData, language: str = "en") -> tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...]:
     signature: list[tuple[str, str, tuple[tuple[str, str], ...]]] = []
     for instance_index, instance in enumerate(data.instances, start=1):
         if not isinstance(instance, dict):
             continue
         instance_id = str(instance.get("id") or f"instance-{instance_index}")
-        instance_name = str(instance.get("name") or "Lüftungsassistent")
+        instance_name = str(instance.get("name") or message(language, "ui_assistant_name"))
         rooms_raw = instance.get("rooms", [])
         rooms: list[tuple[str, str]] = []
         if isinstance(rooms_raw, list):
@@ -37,7 +38,7 @@ def _topology_signature(data: RemoteData) -> tuple[tuple[str, str, tuple[tuple[s
                     continue
                 rooms.append((
                     str(room.get("id") or f"room-{room_index}"),
-                    str(room.get("name") or f"Raum {room_index}"),
+                    str(room.get("name") or message(language, "ui_room_number", index=room_index)),
                 ))
         signature.append((instance_id, instance_name, tuple(rooms)))
     return tuple(signature)
@@ -77,7 +78,8 @@ def async_sync_remote_room_devices(
     if data is None or not data.available:
         return
 
-    topology = _topology_signature(data)
+    language = hass.config.language
+    topology = _topology_signature(data, language)
     signatures = domain_data.setdefault(_TOPOLOGY_SIGNATURES, {})
     if signatures.get(entry.entry_id) == topology:
         return
@@ -89,7 +91,7 @@ def async_sync_remote_room_devices(
 
     for instance_index, instance in enumerate(instances, start=1):
         instance_id = str(instance.get("id") or f"instance-{instance_index}")
-        instance_name = str(instance.get("name") or "Lüftungsassistent")
+        instance_name = str(instance.get("name") or message(language, "ui_assistant_name"))
         rooms = instance.get("rooms", [])
         if not isinstance(rooms, list):
             continue
@@ -98,14 +100,14 @@ def async_sync_remote_room_devices(
             if not isinstance(room, dict):
                 continue
             room_id = str(room.get("id") or f"room-{room_index}")
-            room_name = str(room.get("name") or f"Raum {room_index}")
+            room_name = str(room.get("name") or message(language, "ui_room_number", index=room_index))
             identifier = _identifier(entry, instance_id, room_id)
             wanted.add(identifier)
             registry.async_get_or_create(
                 config_entry_id=entry.entry_id,
                 identifiers={identifier},
                 manufacturer="Lüftungsassistent",
-                model="Tailscale Remote-Raum",
+                model=message(language, "remote_room_model"),
                 name=(f"{instance_name} · {room_name}" if multiple_instances else room_name),
                 sw_version=INTEGRATION_VERSION,
             )

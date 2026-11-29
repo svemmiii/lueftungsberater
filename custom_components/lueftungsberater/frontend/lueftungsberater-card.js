@@ -1,569 +1,5 @@
+import LB_ENGLISH from "./english.js?v=0.12.1";
 const LB_NNBSP = "\u202F";
-
-const LB_I18N = {
-  de: {
-    "warning.area_unknown": "Warngebiet oder Höhenbereich nicht eindeutig zuordenbar – amtliche Meldung prüfen.",
-    "warning.gust_conflict": "Widersprüchliche amtliche Böenangaben – beide Angaben beachten und Meldung prüfen.",
-    "warning.gust_polarity_conflict": "Amtliche Aussagen zum Auftreten der Böen widersprechen sich – betroffene Böenprognose unklar; Meldung prüfen.",
-    "warning.gust_time_conflict": "Amtliche Zeitangaben zu denselben Böen weichen voneinander ab – einzelne Zeiträume und Originalmeldung prüfen.",
-    "warning.gust_scope_unknown": "Einzelne Böenangaben sind örtlich eingeschränkt und für den Standort nicht bestätigt.",
-    "warning.gust_time_unknown": "Der Zeitraum einzelner Böenangaben ist nicht eindeutig zuordenbar.",
-    "warning.gust_onset": "Diese Böen angekündigt ab",
-    "warning.gust_ends": "Diese Böen angekündigt bis",
-    "warning.source_description": "Beschreibung",
-    "warning.source_parameter": "Parameter",
-    "warning.source_headline": "Überschrift",
-    "warning.source_event": "Ereignis",
-    "warning.official": "Amtliche Warnung",
-    "warning.announced": "Angekündigt",
-    "warning.prelock": "Vorsorgliche Lüftungssperre",
-    "warning.active": "Aktive Warnung",
-    "warning.start_unknown": "Beginn nicht angegeben",
-    "warning.time_uncertain": "Zeitraum unklar – amtliche Meldung prüfen",
-    "warning.onset": "Ereignis angekündigt ab",
-    "warning.ends": "Meldung gültig bis",
-    "warning.lock_from": "Lüftungssperre ab",
-    "warning.gusts": "Angekündigte Böen",
-    "warning.instruction": "Anweisung der Warnstelle",
-    "warning.advice": "Empfehlung des Assistenten",
-    "warning.close": "Fenster geschlossen halten.",
-    "warning.strong": "Fenster besser geschlossen halten; eine absolute Lüftungssperre besteht nicht.",
-    "warning.caution": "Windhinweis beachten und offene Fenster sichern.",
-    "warning.cached": "Letzte bestätigte Meldung; Warnquelle vorübergehend nicht erreichbar.",
-    "recommendation.open_now": "Jetzt lüften",
-    "recommendation.room_good": "Aktuell kein Fensterlüften nötig",
-    "recommendation.room_watch": "Werte im Blick behalten",
-    "recommendation.room_need": "Lüften ist sinnvoll",
-    "recommendation.room_urgent": "Jetzt lüften",
-    "recommendation.room_keep_brief": "Noch kurz weiterlüften",
-    "recommendation.keep_open": "Weiter lüften",
-    "recommendation.can_close": "Lüften kann beendet werden",
-    "recommendation.short_observation": "Nur kurz lüften und die Situation im Blick behalten",
-    "recommendation.better_close": "Besser wieder schließen",
-    "recommendation.caution_keep_closed": "Vorsicht – lieber geschlossen lassen",
-    "recommendation.keep_closed": "Geschlossen lassen",
-    "recommendation.close_now": "Jetzt schließen",
-    "recommendation.wait": "Besser noch etwas warten",
-    "recommendation.optional": "Lüften ist aktuell optional",
-    "recommendation.unknown": "Aktuell keine zuverlässige Empfehlung möglich",
-    "recommendation.window_state_unknown": "Fensterzustand derzeit nicht verfügbar – bitte prüfen",
-    "reason.incomplete_data": "Mindestens ein benötigter Temperatur- oder Feuchtewert ist gerade nicht verfügbar. Sobald die Sensordaten wieder vollständig sind, wird die Empfehlung automatisch aktualisiert.",
-    "duration.incomplete_data": "Eine Lüftungsdauer lässt sich mit den aktuellen Sensordaten noch nicht zuverlässig bestimmen.",
-    "co2.very_good": "sehr gut",
-    "co2.good": "gut",
-    "co2.elevated": "erhöht",
-    "co2.high": "hoch",
-    "co2.critical": "kritisch",
-    "co2.unknown": "unbekannt",
-    "weather_service": "Wetterdienst",
-    "history_open": "Verlauf öffnen",
-    "setup.title": "Raum auswählen",
-    "setup.description": "Wähle im visuellen Editor einen Lüftungsassistent-Raum aus.",
-    "entity_missing": "Raum {entity} nicht gefunden. Prüfe die Raumauswahl im Karteneditor.",
-    "window.open_since": "Fenster/Tür gerade offen · seit {duration}",
-    "window.open": "Fenster/Tür gerade offen",
-    "window.minute": "Minute",
-    "window.minutes": "Minuten",
-    "window.hour": "Stunde",
-    "window.hours": "Stunden",
-    "window.and": "und",
-    "airing.open": "Lüftungsdetails öffnen",
-    "airing.last": "Letzte bestätigte Lüftung: vor {hours} h",
-    "airing.history": "Lüftungsverlauf öffnen",
-    "airing.none": "Noch keine bestätigte Lüftung erfasst",
-    "metric.inside": "{value} innen",
-    "metric.outside": "{value} außen",
-    "metric.target": "{value} Soll",
-    "metric.temperature": "Temperatur",
-    "metric.humidity": "Luftfeuchte",
-    "metric.air_quality": "Luftqualität",
-    "metric.pm25": "PM2,5",
-    "metric.pm10": "PM10",
-    "metric.voc": "VOC",
-    "metric.no2": "NO₂ / NOx",
-    "metric.o3": "Ozon",
-    "metric.index_value": "Index {value}",
-    "metric.formaldehyde": "Formaldehyd",
-    "metric.indoor_temperature_open": "Innentemperatur öffnen",
-    "metric.outdoor_temperature_open": "Außentemperatur öffnen",
-    "metric.thermostat_open": "Thermostat öffnen",
-    "metric.indoor_humidity_open": "Innenfeuchte öffnen",
-    "metric.outdoor_humidity_open": "Außenfeuchte öffnen",
-    "metric.absolute_humidity_open": "Absolute Innenfeuchte öffnen",
-    "metric.absolute_humidity_outdoor_open": "Absolute Außenfeuchte öffnen",
-    "metric.absolute_humidity_difference_open": "Verlauf der Feuchtedifferenz öffnen",
-    "co2.history": "CO₂-Verlauf öffnen",
-    "co2.status_history": "Verlauf der CO₂-Bewertung öffnen",
-    "co2.grace": "Sensor kurz nicht verfügbar, letzter gültiger Wert",
-    "co2.unavailable": "CO₂-Sensor nicht verfügbar · Bewertung vorübergehend ohne CO₂",
-    "co2.open": "CO₂-Sensor öffnen",
-    "forecast.stale": "Wetterprognose veraltet · Nacht-/Kurzzeitprognose wird nicht verwendet",
-    "forecast.cached": "Letzte gültige Wetterprognose wird verwendet · Aktualisierung ausstehend",
-    "forecast.unavailable": "Wetterprognose nicht verfügbar",
-    "warning.open": "Warn-/Quelldaten öffnen",
-    "why": "Warum diese Empfehlung?",
-    "details.show": "Details anzeigen",
-    "details.hide": "Details ausblenden",
-    "night.title": "Nachtlüften",
-    "duration": "⏱️ Empfohlene Lüftungsdauer:",
-    "hint": "Messwerte antippen für Verlauf · farbigen Statusbereich antippen für Details",
-    "picker.room.name": "Lüftungsassistent – Raum",
-    "picker.room.description": "Detaillierte Lüftungsempfehlung für einen einzelnen Raum.",
-    "overview.invalid_entities": "entities muss eine Liste von Entity-IDs sein.",
-    "overview.open": "offen",
-    "overview.remote_used": "wird remote abgefragt",
-    "overview.remote_rooms": "{count} Raum/Räume werden von einer anderen Instanz abgefragt",
-    "warning.info": "Amtlicher Hinweis",
-    "warning.all_clear": "Entwarnung eingegangen",
-    "remote.active": "Wird remote abgefragt",
-    "remote.active_by": "Wird remote abgefragt von {clients}",
-    "overview.not_reachable": "Nicht erreichbar",
-    "overview.empty_title": "Keine Lüftungsassistent-Räume gefunden.",
-    "overview.empty_description": "Räume werden automatisch erkannt oder können per entities: angegeben werden.",
-    "overview.no_remote_rooms": "Keine Räume verfügbar",
-    "overview.room": "Raum",
-    "overview.rooms": "Räume",
-    "overview.back": "Zurück",
-    "overview.close": "Schließen",
-    "picker.overview.name": "Lüftungsassistent – Übersicht",
-    "picker.overview.description": "Kompakte Übersicht über lokale und entfernte Lüftungsassistenten.",
-    "editor.room": "Raum",
-    "editor.select_room": "Raum auswählen …",
-    "editor.card_name": "Kartenname (optional)",
-    "editor.card_name_placeholder": "z. B. Wohnzimmer",
-    "editor.room_hint": "Empfehlung, Farbe, Begründung und Messwerte werden automatisch übernommen.",
-    "editor.background_opacity": "Hintergrunddeckkraft",
-    "editor.background_theme": "Theme-Standard",
-    "editor.background_manual": "Manuell",
-    "editor.title": "Titel (optional)",
-    "editor.rooms": "Lokale Räume",
-    "editor.installations": "Installationen und Räume",
-    "editor.local": "Lokal",
-    "editor.remote": "Tailscale-Remote",
-    "editor.unavailable": "nicht erreichbar",
-    "editor.move_up": "Nach oben",
-    "editor.move_down": "Nach unten",
-    "editor.layout": "Anordnung",
-    "editor.classic": "Klassisch",
-    "editor.split": "Innen | Außen",
-    "editor.general": "Allgemein",
-    "editor.inside": "Innen",
-    "editor.outside": "Außen",
-    "editor.fields": "Messwerte auf der Karte",
-    "editor.reason": "„Warum diese Empfehlung?“ anzeigen",
-    "editor.density": "Darstellung",
-    "editor.compact": "Kompakt",
-    "editor.normal": "Normal",
-    "editor.detailed": "Ausführlich",
-    "editor.reset": "Kartenanzeige zurücksetzen",
-    "editor.reset_confirm": "Nur die Anzeige dieser Karte zurücksetzen? Sensoren und Einstellungen der Integration bleiben erhalten.",
-    "editor.drag": "Ziehen zum Sortieren",
-    "editor.labels": "Name (optional)",
-    "editor.icon": "Symbol (optional)",
-    "editor.empty_fields": "Für diesen Bereich sind keine Messwerte eingerichtet.",
-    "metric.unavailable": "Nicht verfügbar",
-    "metric.not_assessable": "Nicht bewertbar",
-    "remote.offline": "Verbindung unterbrochen",
-    "remote.stale_notice": "Letzte bekannte Messwerte. Keine aktuelle Lüftungsempfehlung verfügbar.",
-    "airing.today": "Heute, {time}",
-    "airing.yesterday": "Gestern, {time}",
-    "airing.day_before": "Vorgestern, {time}",
-    "metric.last_airing": "Zuletzt gelüftet",
-    "metric.target_temperature": "Solltemperatur",
-    "metric.humidity_delta": "Feuchtedifferenz",
-    "metric.window_state": "Fenster",
-    "metric.relative_humidity": "Relative Feuchte",
-    "metric.absolute_humidity": "Absolute Feuchte",
-    "metric.co2": "CO₂",
-    "metric.surface_temp": "Oberflächentemperatur",
-    "metric.surface_humidity": "Oberflächenfeuchte",
-    "metric.mold_risk": "Schimmelrisiko",
-    "metric.wind": "Wind",
-    "metric.gust": "Böen",
-    "metric.rain": "Regen",
-    "metric.yes": "Erhöht",
-    "metric.no": "Unauffällig",
-    "entity_missing": "Raum {entity} nicht gefunden. Prüfe die Raumauswahl im Karteneditor.",
-    "night.times": "{start}–{end}",
-    "night.sleep": "Nicht über Nacht offen lassen. Falls nötig, vor dem Schlafengehen kurz lüften.",
-    "editor.rooms_hint": "Installationen und Räume können einzeln ein- oder ausgeblendet und mit den Pfeilen sortiert werden. Neue lokale Räume werden automatisch erkannt; neue Remote-Räume werden erst nach Auswahl in der Remote-Verbindung übernommen."
-  },
-  en: {
-    "warning.area_unknown": "Area or altitude coverage could not be verified – check the official message.",
-    "warning.gust_conflict": "Conflicting official gust values – consider both and check the official message.",
-    "warning.gust_polarity_conflict": "Official statements disagree on whether gusts will occur – the affected gust forecast is uncertain; check the message.",
-    "warning.gust_time_conflict": "Official time statements for the same gusts differ – check each period and the original warning.",
-    "warning.gust_scope_unknown": "Some gust values apply to unverified parts of the warning area.",
-    "warning.gust_time_unknown": "The period of some gust values could not be verified.",
-    "warning.gust_onset": "These gusts expected from",
-    "warning.gust_ends": "These gusts expected until",
-    "warning.source_description": "Description",
-    "warning.source_parameter": "Parameter",
-    "warning.source_headline": "Headline",
-    "warning.source_event": "Event",
-    "warning.official": "Official warning",
-    "warning.announced": "Announced",
-    "warning.prelock": "Precautionary ventilation lock",
-    "warning.active": "Active warning",
-    "warning.start_unknown": "Start not specified",
-    "warning.time_uncertain": "Unclear period – check the official message",
-    "warning.onset": "Event expected from",
-    "warning.ends": "Message valid until",
-    "warning.lock_from": "Ventilation locked from",
-    "warning.gusts": "Forecast gusts",
-    "warning.instruction": "Authority instruction",
-    "warning.advice": "Assistant recommendation",
-    "warning.close": "Keep windows closed.",
-    "warning.strong": "Prefer keeping windows closed; no absolute ventilation lock is active.",
-    "warning.caution": "Observe the wind advisory and secure open windows.",
-    "warning.cached": "Last confirmed message; warning provider temporarily unavailable.",
-    "recommendation.open_now": "Open the windows now",
-    "recommendation.room_good": "No need to open the windows right now",
-    "recommendation.room_watch": "Keep an eye on the values",
-    "recommendation.room_need": "Ventilation is worthwhile",
-    "recommendation.room_urgent": "Ventilate now",
-    "recommendation.room_keep_brief": "Keep ventilating briefly",
-    "recommendation.keep_open": "Keep the windows open a little longer",
-    "recommendation.can_close": "You can close the windows now",
-    "recommendation.short_observation": "Open the windows briefly and keep an eye on it",
-    "recommendation.better_close": "Better close the windows",
-    "recommendation.caution_keep_closed": "Better keep the windows closed for now",
-    "recommendation.keep_closed": "Keep the windows closed",
-    "recommendation.close_now": "Close the windows now",
-    "recommendation.wait": "Better wait a little longer",
-    "recommendation.optional": "Ventilation is optional",
-    "recommendation.unknown": "No reliable recommendation is available right now",
-    "recommendation.window_state_unknown": "Window status is currently unavailable — please check",
-    "reason.incomplete_data": "At least one required temperature or humidity value is unavailable right now. The recommendation will update automatically as soon as the sensor data is complete again.",
-    "duration.incomplete_data": "A reliable window-opening time cannot be determined from the current sensor data yet.",
-    "co2.very_good": "very good",
-    "co2.good": "good",
-    "co2.elevated": "elevated",
-    "co2.high": "high",
-    "co2.critical": "critical",
-    "co2.unknown": "unknown",
-    "weather_service": "weather service",
-    "history_open": "Open history",
-    "setup.title": "Select a room",
-    "setup.description": "Choose a Fresh Air Assistant room in the visual editor.",
-    "entity_missing": "Entity {entity} was not found.",
-    "window.open_since": "Window / door is open · for {duration}",
-    "window.open": "Window / door is open",
-    "window.minute": "minute",
-    "window.minutes": "minutes",
-    "window.hour": "hour",
-    "window.hours": "hours",
-    "window.and": "and",
-    "airing.open": "Open ventilation details",
-    "airing.last": "Last confirmed window airing: {hours} h ago",
-    "airing.history": "Open ventilation history",
-    "airing.none": "No confirmed window airing has been recorded yet",
-    "metric.inside": "{value} indoors",
-    "metric.outside": "{value} outside",
-    "metric.target": "{value} target",
-    "metric.temperature": "Temperature",
-    "metric.humidity": "Humidity",
-    "metric.air_quality": "Air quality",
-    "metric.pm25": "PM2.5",
-    "metric.pm10": "PM10",
-    "metric.voc": "VOC",
-    "metric.no2": "NO₂ / NOx",
-    "metric.o3": "Ozone",
-    "metric.index_value": "Index {value}",
-    "metric.formaldehyde": "Formaldehyde",
-    "metric.indoor_temperature_open": "Open indoor temperature",
-    "metric.outdoor_temperature_open": "Open outdoor temperature",
-    "metric.thermostat_open": "Open thermostat",
-    "metric.indoor_humidity_open": "Open indoor humidity",
-    "metric.outdoor_humidity_open": "Open outdoor humidity",
-    "metric.absolute_humidity_open": "Open indoor absolute humidity",
-    "metric.absolute_humidity_outdoor_open": "Open outdoor absolute humidity",
-    "metric.absolute_humidity_difference_open": "Open absolute humidity difference history",
-    "co2.history": "Open CO₂ history",
-    "co2.status_history": "Open CO₂ assessment history",
-    "co2.grace": "Sensor briefly unavailable, using the last valid value",
-    "co2.unavailable": "CO₂ sensor unavailable · assessment temporarily continues without CO₂",
-    "co2.open": "Open CO₂ sensor",
-    "forecast.stale": "Weather forecast is stale · night/short-term forecast is not being used",
-    "forecast.cached": "Using the last valid weather forecast · refresh pending",
-    "forecast.unavailable": "Weather forecast unavailable",
-    "warning.open": "Open warning / source data",
-    "why": "Why this recommendation?",
-    "details.show": "Show details",
-    "details.hide": "Hide details",
-    "night.title": "Night ventilation",
-    "duration": "⏱️ Recommended window-opening time:",
-    "hint": "Tap a value for its history · tap the colored status area for details",
-    "picker.room.name": "Fresh Air Assistant – Room",
-    "picker.room.description": "Detailed ventilation recommendation for a single room.",
-    "overview.invalid_entities": "entities must be a list of entity IDs.",
-    "overview.open": "open",
-    "overview.remote_used": "queried remotely",
-    "overview.remote_rooms": "{count} room(s) are being queried by another instance",
-    "warning.info": "Official notice",
-    "warning.all_clear": "All-clear received",
-    "remote.active": "Queried remotely",
-    "remote.active_by": "Queried remotely by {clients}",
-    "overview.not_reachable": "Not reachable",
-    "overview.empty_title": "No Fresh Air Assistant rooms found.",
-    "overview.empty_description": "Rooms are discovered automatically or can be specified with entities:.",
-    "overview.no_remote_rooms": "No rooms available",
-    "overview.room": "room",
-    "overview.rooms": "rooms",
-    "overview.back": "Back",
-    "overview.close": "Close",
-    "picker.overview.name": "Fresh Air Assistant – Overview",
-    "picker.overview.description": "Compact overview of local and remote Fresh Air Assistant installations.",
-    "editor.room": "Room",
-    "editor.select_room": "Select a room …",
-    "editor.card_name": "Card name (optional)",
-    "editor.card_name_placeholder": "e.g. Living room",
-    "editor.room_hint": "Recommendation, color, explanation, and measurements are filled in automatically.",
-    "editor.background_opacity": "Background opacity",
-    "editor.background_theme": "Use theme default",
-    "editor.background_manual": "Custom",
-    "editor.title": "Title (optional)",
-    "editor.rooms": "Local rooms",
-    "editor.installations": "Installations and rooms",
-    "editor.local": "Local",
-    "editor.remote": "Tailscale remote",
-    "editor.unavailable": "not reachable",
-    "editor.move_up": "Move up",
-    "editor.move_down": "Move down",
-    "editor.layout": "Layout",
-    "editor.classic": "Classic",
-    "editor.split": "Indoor | Outdoor",
-    "editor.general": "General",
-    "editor.inside": "Indoor",
-    "editor.outside": "Outdoor",
-    "editor.fields": "Measurements on the card",
-    "editor.reason": "Show “Why this recommendation?”",
-    "editor.density": "Display",
-    "editor.compact": "Compact",
-    "editor.normal": "Normal",
-    "editor.detailed": "Detailed",
-    "editor.reset": "Reset card display",
-    "editor.reset_confirm": "Reset only this card’s display? Sensors and integration settings will stay unchanged.",
-    "editor.drag": "Drag to reorder",
-    "editor.labels": "Label (optional)",
-    "editor.icon": "Icon (optional)",
-    "editor.empty_fields": "No measurements set up for this section.",
-    "metric.unavailable": "Unavailable",
-    "metric.not_assessable": "Cannot be assessed",
-    "remote.offline": "Connection lost",
-    "remote.stale_notice": "Last known readings. No current ventilation advice is available.",
-    "airing.today": "Today, {time}",
-    "airing.yesterday": "Yesterday, {time}",
-    "airing.day_before": "The day before yesterday, {time}",
-    "metric.last_airing": "Last aired",
-    "metric.target_temperature": "Target temperature",
-    "metric.humidity_delta": "Humidity difference",
-    "metric.window_state": "Window",
-    "metric.relative_humidity": "Relative humidity",
-    "metric.absolute_humidity": "Absolute humidity",
-    "metric.co2": "CO₂",
-    "metric.surface_temp": "Surface temperature",
-    "metric.surface_humidity": "Surface humidity",
-    "metric.mold_risk": "Mold risk",
-    "metric.wind": "Wind",
-    "metric.gust": "Wind gusts",
-    "metric.rain": "Rain",
-    "metric.yes": "Elevated",
-    "metric.no": "Normal",
-    "entity_missing": "Room {entity} not found. Check the room selection in the card editor.",
-    "night.times": "{start}–{end}",
-    "night.sleep": "Do not leave the window open overnight. Air the room briefly before bed if needed.",
-    "editor.rooms_hint": "Installations and rooms can be shown or hidden individually and reordered with the arrow buttons. New local rooms are discovered automatically; new remote rooms appear only after they are selected in the remote connection."
-  },
-  tr: {
-    "warning.area_unknown": "Bölge veya rakım kapsamı doğrulanamadı – resmî bildirimi kontrol edin.",
-    "warning.gust_conflict": "Resmî rüzgâr hamlesi değerleri çelişiyor – iki bilgiyi de dikkate alın ve uyarıyı kontrol edin.",
-    "warning.gust_polarity_conflict": "Resmî bilgiler rüzgâr hamlelerinin oluşumu konusunda çelişiyor – ilgili rüzgâr tahmini belirsiz; uyarıyı kontrol edin.",
-    "warning.gust_time_conflict": "Aynı rüzgâr hamleleri için resmî zaman bilgileri farklı – her aralığı ve asıl uyarıyı kontrol edin.",
-    "warning.gust_scope_unknown": "Bazı rüzgâr hamlesi değerleri konum için doğrulanmamış bölgelerle sınırlıdır.",
-    "warning.gust_time_unknown": "Bazı rüzgâr hamlesi değerlerinin zamanı doğrulanamadı.",
-    "warning.gust_onset": "Bu rüzgâr hamlelerinin başlangıcı",
-    "warning.gust_ends": "Bu rüzgâr hamlelerinin bitişi",
-    "warning.source_description": "Açıklama",
-    "warning.source_parameter": "Parametre",
-    "warning.source_headline": "Başlık",
-    "warning.source_event": "Olay",
-    "warning.official": "Resmî uyarı",
-    "warning.announced": "Duyuruldu",
-    "warning.prelock": "Önleyici havalandırma kilidi",
-    "warning.active": "Etkin uyarı",
-    "warning.start_unknown": "Başlangıç belirtilmedi",
-    "warning.time_uncertain": "Zaman belirsiz – resmî bildirimi kontrol edin",
-    "warning.onset": "Olayın beklenen başlangıcı",
-    "warning.ends": "Bildirimin geçerlilik sonu",
-    "warning.lock_from": "Havalandırma kilidi başlangıcı",
-    "warning.gusts": "Beklenen rüzgâr hamleleri",
-    "warning.instruction": "Yetkili makamın talimatı",
-    "warning.advice": "Asistan önerisi",
-    "warning.close": "Pencereleri kapalı tutun.",
-    "warning.strong": "Pencereleri kapalı tutmak daha iyi; kesin havalandırma kilidi yok.",
-    "warning.caution": "Rüzgâr uyarısını izleyin ve açık pencereleri sabitleyin.",
-    "warning.cached": "Son doğrulanan bildirim; uyarı kaynağına geçici olarak ulaşılamıyor.",
-    "recommendation.open_now": "Şimdi pencereleri aç",
-    "recommendation.room_good": "Şu anda pencereleri açmak gerekmiyor",
-    "recommendation.room_watch": "Değerleri takip et",
-    "recommendation.room_need": "Havalandırmak faydalı",
-    "recommendation.room_urgent": "Şimdi havalandır",
-    "recommendation.room_keep_brief": "Kısa süre daha havalandır",
-    "recommendation.keep_open": "Pencereleri biraz daha açık tut",
-    "recommendation.can_close": "Artık pencereleri kapatabilirsin",
-    "recommendation.short_observation": "Kısa süre havalandır ve durumu takip et",
-    "recommendation.better_close": "Pencereleri kapatmak daha iyi",
-    "recommendation.caution_keep_closed": "Şimdilik pencereleri kapalı tutmak daha iyi",
-    "recommendation.keep_closed": "Pencereleri kapalı tut",
-    "recommendation.close_now": "Pencereleri şimdi kapat",
-    "recommendation.wait": "Biraz daha beklemek daha iyi",
-    "recommendation.optional": "Havalandırma isteğe bağlı",
-    "recommendation.unknown": "Şu anda güvenilir bir öneri verilemiyor",
-    "recommendation.window_state_unknown": "Pencere durumu şu anda kullanılamıyor — lütfen kontrol et",
-    "reason.incomplete_data": "Gerekli sıcaklık veya nem değerlerinden en az biri şu anda kullanılamıyor. Sensör verileri tekrar tamamlandığında öneri otomatik olarak güncellenecek.",
-    "duration.incomplete_data": "Mevcut sensör verileriyle güvenilir bir havalandırma süresi henüz belirlenemiyor.",
-    "co2.very_good": "çok iyi",
-    "co2.good": "iyi",
-    "co2.elevated": "yüksek",
-    "co2.high": "çok yüksek",
-    "co2.critical": "kritik",
-    "co2.unknown": "bilinmiyor",
-    "weather_service": "hava durumu hizmeti",
-    "history_open": "Geçmişi aç",
-    "setup.title": "Oda seç",
-    "setup.description": "Görsel düzenleyiciden bir Fresh Air Assistant odası seç.",
-    "entity_missing": "{entity} entity'si bulunamadı.",
-    "window.open_since": "Pencere / kapı açık · {duration}dır",
-    "window.open": "Pencere / kapı açık",
-    "window.minute": "dakika",
-    "window.minutes": "dakika",
-    "window.hour": "saat",
-    "window.hours": "saat",
-    "window.and": "ve",
-    "airing.open": "Havalandırma ayrıntılarını aç",
-    "airing.last": "Son doğrulanmış havalandırma: {hours} saat önce",
-    "airing.history": "Havalandırma geçmişini aç",
-    "airing.none": "Henüz doğrulanmış bir havalandırma kaydedilmedi",
-    "metric.inside": "{value} içeride",
-    "metric.outside": "{value} dışarıda",
-    "metric.target": "hedef {value}",
-    "metric.temperature": "Sıcaklık",
-    "metric.humidity": "Nem",
-    "metric.air_quality": "Hava kalitesi",
-    "metric.pm25": "PM2.5",
-    "metric.pm10": "PM10",
-    "metric.voc": "VOC",
-    "metric.no2": "NO₂ / NOx",
-    "metric.o3": "Ozon",
-    "metric.index_value": "İndeks {value}",
-    "metric.formaldehyde": "Formaldehit",
-    "metric.indoor_temperature_open": "İç sıcaklığı aç",
-    "metric.outdoor_temperature_open": "Dış sıcaklığı aç",
-    "metric.thermostat_open": "Termostatı aç",
-    "metric.indoor_humidity_open": "İç nemi aç",
-    "metric.outdoor_humidity_open": "Dış nemi aç",
-    "metric.absolute_humidity_open": "İç mutlak nemi aç",
-    "metric.absolute_humidity_outdoor_open": "Dış mutlak nemi aç",
-    "metric.absolute_humidity_difference_open": "Mutlak nem farkı geçmişini aç",
-    "co2.history": "CO₂ geçmişini aç",
-    "co2.status_history": "CO₂ değerlendirme geçmişini aç",
-    "co2.grace": "Sensör kısa süreliğine kullanılamıyor; son geçerli değer kullanılıyor",
-    "co2.unavailable": "CO₂ sensörü kullanılamıyor · değerlendirme geçici olarak CO₂ olmadan devam ediyor",
-    "co2.open": "CO₂ sensörünü aç",
-    "forecast.stale": "Hava tahmini eski · gece/kısa vadeli tahmin kullanılmıyor",
-    "forecast.cached": "Son geçerli hava tahmini kullanılıyor · güncelleme bekleniyor",
-    "forecast.unavailable": "Hava tahmini kullanılamıyor",
-    "warning.open": "Uyarı / kaynak verisini aç",
-    "why": "Bu önerinin nedeni ne?",
-    "details.show": "Ayrıntıları göster",
-    "details.hide": "Ayrıntıları gizle",
-    "night.title": "Gece havalandırması",
-    "duration": "⏱️ Önerilen pencere açık kalma süresi:",
-    "hint": "Geçmiş için bir değere dokun · ayrıntılar için renkli durum alanına dokun",
-    "picker.room.name": "Fresh Air Assistant – Oda",
-    "picker.room.description": "Tek bir oda için ayrıntılı havalandırma önerisi.",
-    "overview.invalid_entities": "entities bir entity ID listesi olmalıdır.",
-    "overview.open": "açık",
-    "overview.remote_used": "uzaktan sorgulanıyor",
-    "overview.remote_rooms": "{count} oda başka bir örnek tarafından uzaktan sorgulanıyor",
-    "warning.info": "Resmî bilgilendirme",
-    "warning.all_clear": "Tehlikenin geçtiğine dair bildirim geldi",
-    "remote.active": "Uzaktan sorgulanıyor",
-    "remote.active_by": "{clients} tarafından uzaktan sorgulanıyor",
-    "overview.not_reachable": "Ulaşılamıyor",
-    "overview.empty_title": "Fresh Air Assistant odası bulunamadı.",
-    "overview.empty_description": "Odalar otomatik bulunur veya entities: ile belirtilebilir.",
-    "overview.no_remote_rooms": "Kullanılabilir oda yok",
-    "overview.room": "oda",
-    "overview.rooms": "oda",
-    "overview.back": "Geri",
-    "overview.close": "Kapat",
-    "picker.overview.name": "Fresh Air Assistant – Genel Bakış",
-    "picker.overview.description": "Yerel ve uzak Havalandırma Danışmanlarının kompakt görünümü.",
-    "editor.room": "Oda",
-    "editor.select_room": "Oda seç …",
-    "editor.card_name": "Kart adı (isteğe bağlı)",
-    "editor.card_name_placeholder": "örn. Salon",
-    "editor.room_hint": "Öneri, renk, açıklama ve ölçüm değerleri otomatik olarak alınır.",
-    "editor.background_opacity": "Arka plan opaklığı",
-    "editor.background_theme": "Tema varsayılanı",
-    "editor.background_manual": "Özel",
-    "editor.title": "Başlık (isteğe bağlı)",
-    "editor.rooms": "Yerel odalar",
-    "editor.installations": "Kurulumlar ve odalar",
-    "editor.local": "Yerel",
-    "editor.remote": "Tailscale uzak",
-    "editor.unavailable": "ulaşılamıyor",
-    "editor.move_up": "Yukarı taşı",
-    "editor.move_down": "Aşağı taşı",
-    "editor.layout": "Düzen",
-    "editor.classic": "Klasik",
-    "editor.split": "İç | Dış",
-    "editor.general": "Genel",
-    "editor.inside": "İçerisi",
-    "editor.outside": "Dışarısı",
-    "editor.fields": "Kartta gösterilen ölçümler",
-    "editor.reason": "“Bu öneri neden verildi?” göster",
-    "editor.density": "Görünüm",
-    "editor.compact": "Kompakt",
-    "editor.normal": "Normal",
-    "editor.detailed": "Ayrıntılı",
-    "editor.reset": "Kart görünümünü sıfırla",
-    "editor.reset_confirm": "Yalnızca bu kartın görünümünü sıfırlamak istiyor musun? Sensörler ve entegrasyon ayarları değişmez.",
-    "editor.drag": "Sıralamak için sürükle",
-    "editor.labels": "Başlık (isteğe bağlı)",
-    "editor.icon": "Simge (isteğe bağlı)",
-    "editor.empty_fields": "Bu bölümde tanımlı ölçüm yok.",
-    "metric.unavailable": "Kullanılamıyor",
-    "metric.not_assessable": "Değerlendirilemiyor",
-    "remote.offline": "Bağlantı kesildi",
-    "remote.stale_notice": "Son ölçümler gösteriliyor. Güncel havalandırma önerisi yok.",
-    "airing.today": "Bugün, {time}",
-    "airing.yesterday": "Dün, {time}",
-    "airing.day_before": "Evvelsi gün, {time}",
-    "metric.last_airing": "Son havalandırma",
-    "metric.target_temperature": "Hedef sıcaklık",
-    "metric.humidity_delta": "Nem farkı",
-    "metric.window_state": "Pencere",
-    "metric.relative_humidity": "Bağıl nem",
-    "metric.absolute_humidity": "Mutlak nem",
-    "metric.co2": "CO₂",
-    "metric.surface_temp": "Yüzey sıcaklığı",
-    "metric.surface_humidity": "Yüzey nemi",
-    "metric.mold_risk": "Küf riski",
-    "metric.wind": "Rüzgâr",
-    "metric.gust": "Rüzgâr hamlesi",
-    "metric.rain": "Yağmur",
-    "metric.yes": "Yüksek",
-    "metric.no": "Normal",
-    "entity_missing": "{entity} odası bulunamadı. Kart düzenleyicisinden oda seçimini kontrol et.",
-    "night.times": "{start}–{end}",
-    "night.sleep": "Pencereyi gece boyunca açık bırakma. Gerekirse yatmadan önce kısa süre havalandır.",
-    "editor.rooms_hint": "Kurulumlar ve odalar ayrı ayrı gösterilip gizlenebilir ve ok düğmeleriyle sıralanabilir. Yeni yerel odalar otomatik bulunur; yeni uzak odalar yalnızca uzak bağlantıda seçildikten sonra görünür."
-  }
-};
-
 
 // View configuration is local to a Lovelace card. It never enters the advisor engine.
 const LB_FIELD_INFO = [
@@ -655,6 +91,20 @@ function lbFieldsInOrder(fields, group, settings) {
 function lbFieldVisible(field, settings) {
   return !settings?.hidden?.includes(field[0]) && (!field[3] || settings?.extra?.includes(field[0]));
 }
+function lbOpacityOnly(before, after) {
+  if (!before || !after || before.background_opacity === after.background_opacity) return false;
+  const strip = config => Object.fromEntries(Object.entries(config).filter(([key]) => key !== "background_opacity"));
+  return JSON.stringify(strip(before)) === JSON.stringify(strip(after));
+}
+
+function lbSetOpacity(card, value) {
+  if (!card) return;
+  const manual = value != null && Number.isFinite(Number(value));
+  card.toggleAttribute("data-lb-opacity", manual);
+  if (manual) card.style.setProperty("--lb-opacity", String(Math.max(0, Math.min(100, Number(value))) / 100));
+  else card.style.removeProperty("--lb-opacity");
+}
+
 function lbDisplaySettings(config) {
   return config?.display_settings && typeof config.display_settings === "object" ? config.display_settings : {};
 }
@@ -698,20 +148,20 @@ function lbViewEditorHtml(hass, config, available, esc) {
     </div>`;
   };
   return `<section class="lb-editor-display">
-    <h3>${lbT(hass,"editor.fields")}</h3>
-    <label>${lbT(hass,"editor.layout")}<select data-lb-layout>
-      <option value="classic" ${layout==="classic"?"selected":""}>${lbT(hass,"editor.classic")}</option>
-      <option value="split" ${layout==="split"?"selected":""}>${lbT(hass,"editor.split")}</option>
+    <h3>${lbEscape(lbT(hass,"editor.fields"))}</h3>
+    <label>${lbEscape(lbT(hass,"editor.layout"))}<select data-lb-layout>
+      <option value="classic" ${layout==="classic"?"selected":""}>${lbEscape(lbT(hass,"editor.classic"))}</option>
+      <option value="split" ${layout==="split"?"selected":""}>${lbEscape(lbT(hass,"editor.split"))}</option>
     </select></label>
-    <label>${lbT(hass,"editor.density")}<select data-lb-density>
-      ${["compact","normal","detailed"].map(v=>`<option value="${v}" ${density===v?"selected":""}>${lbT(hass,"editor."+v)}</option>`).join("")}
+    <label>${lbEscape(lbT(hass,"editor.density"))}<select data-lb-density>
+      ${["compact","normal","detailed"].map(v=>`<option value="${v}" ${density===v?"selected":""}>${lbEscape(lbT(hass,"editor."+v))}</option>`).join("")}
     </select></label>
-    <label class="lb-show-reason"><input type="checkbox" data-lb-reason ${settings.show_reason===false?"":"checked"} />${lbT(hass,"editor.reason")}</label>
+    <label class="lb-show-reason"><input type="checkbox" data-lb-reason ${settings.show_reason===false?"":"checked"} />${lbEscape(lbT(hass,"editor.reason"))}</label>
     ${orderedGroups.map(group=>`<div class="lb-editor-group" data-lb-group="${group}" ${group!=="general"?'draggable="true"':""}>
-      <h4>${group==="general"?"":'<span class="lb-grip" aria-hidden="true">⠿</span>'}${lbT(hass,"editor."+group)}</h4>
-      <div class="lb-editor-fields" data-lb-fields="${group}">${options(group).map(item).join("") || `<span class="lb-editor-empty">${lbT(hass,"editor.empty_fields")}</span>`}</div>
+      <h4>${group==="general"?"":'<span class="lb-grip" aria-hidden="true">⠿</span>'}${lbEscape(lbT(hass,"editor."+group))}</h4>
+      <div class="lb-editor-fields" data-lb-fields="${group}">${options(group).map(item).join("") || `<span class="lb-editor-empty">${lbEscape(lbT(hass,"editor.empty_fields"))}</span>`}</div>
     </div>`).join("")}
-    <button type="button" class="lb-reset" data-lb-reset>${lbT(hass,"editor.reset")}</button>
+    <button type="button" class="lb-reset" data-lb-reset>${lbEscape(lbT(hass,"editor.reset"))}</button>
   </section>`;
 }
 function lbBindViewEditor(root, hass, config, available, update) {
@@ -776,32 +226,127 @@ function lbBindViewEditor(root, hass, config, available, update) {
   });
 }
 
+const LB_PACKS = new Map([["en", LB_ENGLISH]]);
+const LB_PACK_REQUESTS = new Map();
+
 function lbLanguage(hass) {
-  const raw = (
-    hass?.language ||
-    document.documentElement?.lang ||
-    navigator.language ||
-    "en"
-  ).toLowerCase();
-  if (raw.startsWith("de")) return "de";
-  if (raw.startsWith("tr")) return "tr";
-  return "en";
+  const language = hass?.locale?.language || hass?.language || document.documentElement?.lang || navigator.language || "en";
+  return String(language).replaceAll("_", "-").toLowerCase();
 }
 
 function lbLocale(hass) {
-  const lang = lbLanguage(hass);
-  if (lang === "de") return "de-DE";
-  if (lang === "tr") return "tr-TR";
-  return "en-US";
+  try { return Intl.getCanonicalLocales(lbLanguage(hass))[0]; }
+  catch { return "en"; }
+}
+
+function lbNumberOptions(hass, digits, minimum = 0) {
+  const format = hass?.locale?.number_format;
+  const locale = {comma_decimal:"en-US", decimal_comma:"de-DE", space_comma:"sv-SE", quote_decimal:"de-CH", none:"en-US", system:navigator.language}[format] || lbLocale(hass);
+  return new Intl.NumberFormat(locale, {useGrouping:format !== "none", minimumFractionDigits:minimum, maximumFractionDigits:digits});
+}
+
+function lbDisplayTimeZone(hass) {
+  return hass?.locale?.time_zone === "local"
+    ? Intl.DateTimeFormat().resolvedOptions().timeZone : hass?.config?.time_zone;
+}
+
+function lbProfileSignature(hass) {
+  const locale = hass?.locale || {};
+  return [lbLanguage(hass), locale.number_format, locale.time_format, locale.date_format,
+    locale.time_zone, lbDisplayTimeZone(hass)].join("|");
+}
+
+function lbDateTime(hass, date, options) {
+  const locale = lbLocale(hass);
+  const prefs = hass?.locale || {};
+  const opts = lbDateOptions(hass, options);
+  if (!opts.day || !opts.month) return new Intl.DateTimeFormat(locale, opts).format(date);
+  const order = prefs.date_format;
+  if (!["YMD", "DMY", "MDY", "system"].includes(order))
+    return new Intl.DateTimeFormat(locale, opts).format(date);
+  const dateOptions = {day:opts.day, month:opts.month, year:opts.year, timeZone:opts.timeZone};
+  // Keep translated month names in the profile language, even with a custom field order.
+  const layoutLocale = {YMD:"sv-SE", DMY:"en-GB", MDY:"en-US",system:navigator.language}[order];
+  const layout = new Intl.DateTimeFormat(layoutLocale, dateOptions).formatToParts(date);
+  const fields = new Map(new Intl.DateTimeFormat(locale, dateOptions).formatToParts(date).map(p => [p.type, p.value]));
+  const day = layout.map(p => p.type === "literal" ? p.value : fields.get(p.type)).join("");
+  if (!opts.hour) return day;
+  const {day:_day, month:_month, year:_year, ...clock} = opts;
+  return day + ", " + new Intl.DateTimeFormat(locale, clock).format(date);
+}
+
+function lbDateOptions(hass, options) {
+  const format = hass?.locale?.time_format;
+  const timeZone = lbDisplayTimeZone(hass);
+  if (options.hour && format === "system") {
+    return {...options, timeZone, hourCycle:new Intl.DateTimeFormat(navigator.language, {hour:"numeric"}).resolvedOptions().hourCycle};
+  }
+  return {...options, timeZone, ...(options.hour && (format === "12" || format === "24")
+    ? {hourCycle:format === "12" ? "h12" : "h23"} : {})};
+}
+
+function lbTextFormats(hass) {
+  const parts = lbNumberOptions(hass, 1).formatToParts(12345.6);
+  const group = parts.find(p => p.type === "group")?.value || "";
+  const decimal = parts.find(p => p.type === "decimal")?.value || ".";
+  const cycle = new Intl.DateTimeFormat(lbLocale(hass), lbDateOptions(hass, {hour:"numeric"})).resolvedOptions().hourCycle;
+  return {group_separator:group, decimal_separator:decimal, time_format:["h11","h12"].includes(cycle) ? "12" : "24",
+    ...(lbDisplayTimeZone(hass) ? {display_time_zone:lbDisplayTimeZone(hass)} : {})};
+}
+
+function lbValue(hass, key) {
+  const code = lbLanguage(hass);
+  const id = key.replaceAll(".", "_").replace(/[A-Z]/g, c => "_" + c.toLowerCase());
+  return LB_PACKS.get(code)?.[id] ?? LB_PACKS.get(code.split("-")[0])?.[id] ?? LB_ENGLISH[id];
 }
 
 function lbT(hass, key, values = {}) {
-  const lang = lbLanguage(hass);
-  let text = LB_I18N[lang]?.[key] ?? LB_I18N.en[key] ?? key;
-  for (const [name, value] of Object.entries(values)) {
-    text = text.replaceAll(`{${name}}`, String(value));
-  }
-  return text;
+  const template = lbValue(hass, key) ?? key;
+  return template.replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(values, name) ? String(values[name]) : match);
+}
+
+function lbEscape(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function lbPrepareLanguage(hass) {
+  const code = lbLanguage(hass);
+  if (LB_PACKS.has(code) || typeof hass?.callWS !== "function") return null;
+  if (LB_PACK_REQUESTS.has(code)) return LB_PACK_REQUESTS.get(code);
+  const request = hass.callWS({type:"lueftungsberater/language_pack", language:code})
+    .then(result => {
+      if (!result?.messages || typeof result.messages !== "object") return false;
+      if (LB_PACKS.size >= 24) LB_PACKS.delete([...LB_PACKS.keys()].find(key => key !== "en"));
+      LB_PACKS.set(code, result.messages);
+      return true;
+    }).catch(() => false).finally(() => LB_PACK_REQUESTS.delete(code));
+  LB_PACK_REQUESTS.set(code, request);
+  return request;
+}
+
+function lbWatchLanguage(card, hass) {
+  const language = lbLanguage(hass);
+  if (language === card._requestedLanguage && card._languageConnection === hass?.connection
+      && (LB_PACKS.has(language) || Date.now() < (card._languageRetryAfter || 0))) return;
+  card._languageRetryAfter = Date.now() + 30000;
+  card._requestedLanguage = language;
+  card._languageConnection = hass?.connection;
+  lbPrepareLanguage(hass)?.then(ready => {
+    if (!ready || !card.isConnected || lbLanguage(card._hass) !== language) return;
+    if (card._renderOverview) {
+      card._renderOverview();
+      card._refreshRemoteDialog();
+    } else if (card._requestRender) card._requestRender();
+    else card._render?.();
+  });
+}
+
+function lbPicker(key) {
+  const hass = document.querySelector?.("home-assistant")?.hass;
+  // The card picker may open before any card has been placed.
+  lbPrepareLanguage(hass);
+  const native = hass?.localize?.("component.lueftungsberater.common.ui_" + key.replaceAll(".", "_"));
+  return native || lbT(hass, key);
 }
 
 const LB_TEXT_CACHE_MAX_ENTRIES = 256;
@@ -811,7 +356,7 @@ const LB_TEXT_RETRY = new Map();
 const LB_TEXT_RETRY_MAX_ATTEMPTS = 6;
 
 function lbOfficialWarningText(hass, notice) {
-  if (!notice || typeof notice !== "object" || notice.relevant !== true) return "";
+  if (!notice || typeof notice !== "object" || (notice.relevant !== true && !notice.safety_impact)) return "";
   const t = (key) => lbT(hass, `warning.${key}`);
   const text = (value) => typeof value === "string" ? value.trim() : "";
   const date = (value) => {
@@ -819,21 +364,32 @@ function lbOfficialWarningText(hass, notice) {
     const d = new Date(value);
     if (!Number.isFinite(d.getTime())) return "";
     try {
-      return new Intl.DateTimeFormat(lbLanguage(hass), {
-        timeZone: hass?.config?.time_zone || "UTC", day: "2-digit", month: "2-digit",
-        hour: "2-digit", minute: "2-digit", timeZoneName: "short", hour12: false,
-      }).format(d);
+      return lbDateTime(hass, d, {
+        day: "2-digit", month: "2-digit",
+        hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+      });
     } catch (_) { return ""; }
   };
   const provider = {nina_auto_dwd: "DWD / NINA", nws_auto: "NWS", meteoalarm_auto: "MeteoAlarm",
     dwd_weather_warnings: "DWD", nina_auto_mowas: "MoWaS / NINA", alertswiss_auto: "Alertswiss",
     at_alert_auto: "AT-Alert", be_alert_auto: "BE-Alert"}[notice.provider] || text(notice.provider);
   const lines = [[t("official"), provider, text(notice.headline)].filter(Boolean).join(" · ")];
+  // Older peers may lack the new display status. A confirmed active lock is
+  // conclusive; all other legacy messages retain their original details.
+  const impact = notice.hard_lock === true ? "active" : notice.safety_impact || "uncertain";
+  const impactIcons = {information:"ⓘ", relevant:"🔓", upcoming:"◷", active:"🔒", uncertain:"?"};
+  if (Object.hasOwn(impactIcons, impact)) {
+    lines.push(`${impactIcons[impact]} ${t("impact_" + impact)}`, t("impact_" + impact + "_detail"));
+    if (impact === "upcoming" && notice.safety_impact_from && notice.safety_impact_from !== notice.lock_from) {
+      const from = date(notice.safety_impact_from);
+      if (from) lines.push(`${t("lock_from")}: ${from}`);
+    }
+  }
   if (["announced", "prelock", "active", "start_unknown", "time_uncertain"].includes(notice.phase)) lines.push(t(notice.phase));
   const max = notice.gust_max_kmh;
   const min = notice.gust_min_kmh;
   if (typeof max === "number" && Number.isFinite(max) && max >= 0 && max <= 500) {
-    const fmt = (value) => new Intl.NumberFormat(lbLanguage(hass), {maximumFractionDigits: 1}).format(value);
+    const fmt = (value) => lbNumberOptions(hass, 1).format(value);
     const range = typeof min === "number" && Number.isFinite(min) && min >= 0 && min < max
       ? `${fmt(min)}–${fmt(max)}` : fmt(max);
     const original = text(notice.gust_original_text).replaceAll("[", "").replaceAll("]", "");
@@ -870,6 +426,7 @@ function lbOfficialWarningText(hass, notice) {
     const formatted = date(notice[key]);
     if (formatted) lines.push(`${t(key)}: ${formatted}`);
   }
+  if (text(notice.description) && !lines.includes(text(notice.description))) lines.push(text(notice.description));
   if (text(notice.official_instruction)) lines.push(`${t("instruction")}: ${text(notice.official_instruction)}`);
   if (notice.hard_lock === true) lines.push(`${t("advice")}: ${t("close")}`);
   else if (notice.wind === true && notice.phase !== "announced") lines.push(`${t("advice")}: ${t(notice.level === "strong" ? "strong" : "caution")}`);
@@ -929,7 +486,7 @@ function lbScheduleTextRetry(key, callbacks) {
 
 function lbTextCacheKey(hass, attributes) {
   return JSON.stringify([
-    lbLanguage(hass),
+    lbProfileSignature(hass),
     attributes?.temperature_display_unit || "°C",
     attributes?.recommendation_key || "unknown",
     attributes?.reason_key || "incomplete_data",
@@ -966,6 +523,7 @@ function lbLocalizedEntityTexts(hass, attributes, onReady) {
   const request = hass.callWS({
     type: "lueftungsberater/localize",
     language: lbLanguage(hass),
+    ...lbTextFormats(hass),
     temperature_unit: attributes.temperature_display_unit || "°C",
     recommendation_key: attributes.recommendation_key || "unknown",
     reason_key: attributes.reason_key || "incomplete_data",
@@ -1030,6 +588,12 @@ class LueftungsberaterCard extends HTMLElement {
   }
 
   setConfig(config) {
+    const next = {tap_action: {action:"more-info"}, ...config};
+    if (lbOpacityOnly(this._config, next) && this.shadowRoot?.querySelector("ha-card")) {
+      this._config = next;
+      lbSetOpacity(this.shadowRoot.querySelector("ha-card"), config.background_opacity);
+      return;
+    }
     // Distinguish an explicit user action from the old default More-Info tap.
     // The latter shows the automation/action state (open_now), which can differ
     // from the green room-air recommendation shown in the card itself.
@@ -1048,13 +612,14 @@ class LueftungsberaterCard extends HTMLElement {
     if (!hass || !this._config) return "none";
     if (this._isRemoteSnapshot()) {
       const snap = this._config.remote_snapshot || {};
-      return `${lbLanguage(hass)}|remote|${JSON.stringify([snap.state, snap.attributes || {}])}`;
+      return `${lbProfileSignature(hass)}|remote|${JSON.stringify([snap.state, snap.attributes || {}])}`;
     }
     const stateObj = this._config.entity ? hass.states?.[this._config.entity] : null;
-    return `${lbLanguage(hass)}|${hass.config?.unit_system?.temperature || ""}|${this._config.entity || ""}|${stateObj?.state || ""}|${stateObj?.last_updated || ""}`;
+    return `${lbProfileSignature(hass)}|${hass.config?.unit_system?.temperature || ""}|${this._config.entity || ""}|${stateObj?.state || ""}|${stateObj?.last_updated || ""}`;
   }
 
   set hass(hass) {
+    lbWatchLanguage(this, hass);
     const signature = this._signature(hass);
     this._hass = hass;
     if (signature !== this._renderSignature) {
@@ -1163,10 +728,7 @@ class LueftungsberaterCard extends HTMLElement {
     if (value === null || value === undefined || value === "") return null;
     const n = Number(value);
     return Number.isFinite(n)
-      ? new Intl.NumberFormat(lbLocale(this._hass), {
-          minimumFractionDigits: digits,
-          maximumFractionDigits: digits,
-        }).format(n)
+      ? lbNumberOptions(this._hass, digits, digits).format(n)
       : null;
   }
 
@@ -1272,8 +834,8 @@ class LueftungsberaterCard extends HTMLElement {
           .setup span { color: var(--secondary-text-color); line-height: 1.4; }
         </style>
         <ha-card><div class="setup">
-          <strong>${lbT(this._hass, "setup.title")}</strong>
-          <span>${lbT(this._hass, "setup.description")}</span>
+          <strong>${lbEscape(lbT(this._hass, "setup.title"))}</strong>
+          <span>${lbEscape(lbT(this._hass, "setup.description"))}</span>
         </div></ha-card>`;
       return;
     }
@@ -1300,8 +862,7 @@ class LueftungsberaterCard extends HTMLElement {
       : legacyVentilationKey
         // Do not display the legacy room-air closing text beside a green
         // ventilation-suitability lamp while the async translation is loading.
-        ? (LB_I18N[lbLanguage(this._hass)]?.[`recommendation.${legacyVentilationKey}`]
-          || LB_I18N.en[`recommendation.${legacyVentilationKey}`]
+        ? (lbValue(this._hass, `recommendation.${legacyVentilationKey}`)
           || lbT(this._hass, "recommendation.unknown"))
         : (localizedTexts?.recommendation || a.recommendation
           || (incompleteData ? lbT(this._hass, "recommendation.unknown") : this._localizeState(st.state)));
@@ -1325,9 +886,10 @@ class LueftungsberaterCard extends HTMLElement {
     const warningNotice = !this._config.remote_stale && (noticeType === "all_clear" || noticeType === "info")
       ? [lbT(this._hass, noticeType === "all_clear" ? "warning.all_clear" : "warning.info"), a.warning_notice_text].filter(Boolean).join(": ")
       : "";
-    const officialNotices = !this._config.remote_stale && Array.isArray(a.warning_notices)
-      ? a.warning_notices.map((notice) => lbOfficialWarningText(this._hass, notice)).filter(Boolean) : [];
-    const title = this._config.name || a.room_name || a.friendly_name || "Lüftungsassistent";
+    const displayedNotices = !this._config.remote_stale && Array.isArray(a.warning_notices)
+      ? a.warning_notices.map(notice => ({notice, text:lbOfficialWarningText(this._hass, notice)})).filter(item => item.text) : [];
+    const officialNotices = displayedNotices.map(item => item.text);
+    const title = this._config.name || a.room_name || a.friendly_name || lbT(this._hass, "assistant_name");
     const expanded = this._isExpanded();
     const hardLock = a.safety_lock === true || status === "locked";
     const showToggle = this._config.force_expanded !== true;
@@ -1383,7 +945,7 @@ class LueftungsberaterCard extends HTMLElement {
         // had reliably reported that the window was closed.
         rows.push({
           icon: "mdi:alert-circle-outline", cls: "data-warning",
-          html: this._escape(lbT(this._hass, "recommendation.window_state_unknown")),
+          html: this._escape(lbT(this._hass, "window_contact_unavailable")),
         });
       } else if (windowOpen) {
         const label = openDuration
@@ -1440,7 +1002,7 @@ class LueftungsberaterCard extends HTMLElement {
           "metric.target", a.source_target_temperature, lbT(this._hass, "metric.thermostat_open")
         ));
       }
-      rows.push({ icon: "mdi:thermometer", html: `${lbT(this._hass, "metric.temperature")}: ${parts.join(" · ")}` });
+      rows.push({ icon: "mdi:thermometer", html: `${lbEscape(lbT(this._hass, "metric.temperature"))}: ${parts.join(" · ")}` });
     }
 
     if (hi !== null || ho !== null || configuredFields.has("humidity_in") || configuredFields.has("humidity_out")
@@ -1461,7 +1023,7 @@ class LueftungsberaterCard extends HTMLElement {
           "metric.outside", a.source_humidity_outside, lbT(this._hass, "metric.outdoor_humidity_open")
         )] : []),
       ];
-      let html = `${lbT(this._hass, "metric.humidity")}: ${rh.join(" · ")}`;
+      let html = `${lbEscape(lbT(this._hass, "metric.humidity"))}: ${rh.join(" · ")}`;
       if (ahi !== null || aho !== null || configuredFields.has("absolute_in") || configuredFields.has("absolute_out")) {
         const absoluteParts = [];
         if (ahi !== null) absoluteParts.push(this._metric(
@@ -1529,7 +1091,7 @@ class LueftungsberaterCard extends HTMLElement {
         lbT(this._hass, "history_open")
       ));
       else if (sourceOut) parts.push(missingAirMetric("metric.outside", sourceOut));
-      airParts.push(`${lbT(this._hass, labelKey)}: ${parts.join(" · ")}`);
+      airParts.push(`${lbEscape(lbT(this._hass, labelKey))}: ${parts.join(" · ")}`);
     };
     addAirMetric("pm2_5", "metric.pm25", "µg/m³", a.source_pm25_inside, a.source_pm25_outside);
     addAirMetric("pm10", "metric.pm10", "µg/m³", a.source_pm10_inside, a.source_pm10_outside);
@@ -1560,7 +1122,7 @@ class LueftungsberaterCard extends HTMLElement {
         lbT(this._hass, "history_open")
       ));
       else if (sourceOut) parts.push(missingAirMetric("metric.outside", sourceOut));
-      airParts.push(`${lbT(this._hass, labelKey)}: ${parts.join(" · ")}`);
+      airParts.push(`${lbEscape(lbT(this._hass, labelKey))}: ${parts.join(" · ")}`);
     };
     addFlexibleAirMetric(
       [["voc", "µg/m³", "mass"], ["voc_parts", "ppb", "parts"], ["voc_index", "", "index"]],
@@ -1581,7 +1143,7 @@ class LueftungsberaterCard extends HTMLElement {
       a.source_o3_outside
     );
     addAirMetric("formaldehyde", "metric.formaldehyde", "mg/m³", a.source_formaldehyde_inside);
-    if (airParts.length) rows.push({ icon: "mdi:air-filter", html: `${lbT(this._hass, "metric.air_quality")}: ${airParts.join(" · ")}` });
+    if (airParts.length) rows.push({ icon: "mdi:air-filter", html: `${lbEscape(lbT(this._hass, "metric.air_quality"))}: ${airParts.join(" · ")}` });
 
     const forecastStatus = a.forecast_data_status || null;
     if (forecastStatus === "stale" || forecastStatus === "unavailable") {
@@ -1609,7 +1171,10 @@ class LueftungsberaterCard extends HTMLElement {
     const settings = lbDisplaySettings(this._config);
     const showReason = Boolean(reason) && (expanded || hardLock) && (settings.show_reason !== false || hardLock);
     const showWarningNotice = Boolean(warningNotice) && (expanded || noticeType === "info")
-      && !(officialNotices.length && (noticeType === "all_clear" || a.warning_notices.some((notice) => notice.headline === a.warning_notice_text)));
+      && !(noticeType === "all_clear" && (hardLock || displayedNotices.some(({notice}) =>
+        notice.hard_lock === true || notice.relevant === true || notice.safety_impact !== "information")))
+      && !(noticeType === "info" && displayedNotices.some(({notice}) =>
+        typeof notice.headline === "string" && notice.headline.trim() === String(a.warning_notice_text ?? "").trim()));
     const showOfficialWarnings = officialNotices.length > 0;
     const showDetails = expanded;
     const showBody = showReason || showWarningNotice || showOfficialWarnings || showNight || showDetails;
@@ -1638,23 +1203,21 @@ class LueftungsberaterCard extends HTMLElement {
         )}</span></div>` : "";
     const hiddenWindowWarning = customFacts !== null && windowContactMissing
       && settings.hidden?.includes("window_state")
-      ? `<div class="fact data-warning"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${this._escape(lbT(this._hass, "recommendation.window_state_unknown"))}</span></div>` : "";
+      ? `<div class="fact data-warning"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${this._escape(lbT(this._hass, "window_contact_unavailable"))}</span></div>` : "";
     const toggleLabel = lbT(this._hass, expanded ? "details.hide" : "details.show");
 
     // Opacity belongs to this room card only. Keep theme defaults entirely
     // untouched unless the user explicitly selects a manual percentage.
-    const rawOpacity = Number(this._config.background_opacity);
-    const customOpacity = this._config.background_opacity !== undefined &&
-      this._config.background_opacity !== null && Number.isFinite(rawOpacity);
-    const opacity = Math.max(0, Math.min(100, rawOpacity));
-    const cardBackgroundStyle = customOpacity
-      ? ` style="--lb-card-background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) ${opacity}%, transparent); background: var(--lb-card-background);"`
-      : "";
     this.shadowRoot.innerHTML = `
       <style>
         :host { --lb-green: var(--success-color, #43a047); --lb-yellow: #f9c74f; --lb-orange: #f57c00; --lb-red: var(--error-color, #db4437); --lb-lock: #111; display: block; }
         ha-card { overflow: hidden; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
         .header { display: flex; align-items: center; gap: 14px; padding: 16px; color: var(--primary-text-color); border-left: 6px solid var(--lb-accent); background: color-mix(in srgb, var(--lb-accent) 14%, var(--lb-card-background, var(--ha-card-background, var(--card-background-color)))); }
+        .lb-surface { display:none; }
+        ha-card[data-lb-opacity] { position:relative; isolation:isolate; background:transparent; }
+        ha-card[data-lb-opacity] .lb-surface { display:block; pointer-events:none; position:absolute; inset:0; z-index:-1; border-radius:inherit; opacity:var(--lb-opacity); background:var(--ha-card-background,var(--card-background-color,white)); }
+        ha-card[data-lb-opacity] .header:not(.locked) { background:transparent; position:relative; isolation:isolate; }
+        ha-card[data-lb-opacity] .header:not(.locked)::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; opacity:var(--lb-opacity); background:color-mix(in srgb,var(--lb-accent) 14%,transparent); }
         .header.main-tap { cursor: pointer; }
         .header.main-tap:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
         .header.green { --lb-accent: var(--lb-green); } .header.yellow { --lb-accent: var(--lb-yellow); } .header.orange { --lb-accent: var(--lb-orange); } .header.red { --lb-accent: var(--lb-red); } .header.locked { --lb-accent: var(--lb-lock); background: #fff; color: #111; }
@@ -1717,7 +1280,7 @@ class LueftungsberaterCard extends HTMLElement {
         .hint { margin-top: 12px; color: var(--secondary-text-color); font-size: 11px; opacity: 0.8; }
         .error { padding: 16px; color: var(--error-color); }
       </style>
-      <ha-card aria-label="${this._escape(title)}"${cardBackgroundStyle}>
+      <ha-card aria-label="${this._escape(title)}"><div class="lb-surface" aria-hidden="true"></div>
         <div class="header ${meta.cls}${mainTapEnabled ? " main-tap" : ""}" ${mainTapEnabled ? 'tabindex="0" role="button"' : ""}>
           <div class="icon-wrap"><ha-icon class="main-icon" icon="${meta.icon}"></ha-icon></div>
           <div class="head-text"><div class="title">${this._escape(title)}</div><div class="recommendation">${this._escape(recommendation)}</div></div>
@@ -1725,16 +1288,17 @@ class LueftungsberaterCard extends HTMLElement {
           ${showToggle ? `<button type="button" class="info-toggle" aria-label="${this._escape(toggleLabel)}" title="${this._escape(toggleLabel)}" aria-expanded="${expanded ? "true" : "false"}"><ha-icon icon="mdi:information-outline"></ha-icon></button>` : ""}
         </div>
         ${showBody ? `<div class="body">
-          ${this._config.remote_stale ? `<div class="warning-notice">${lbT(this._hass, "remote.stale_notice")}</div>` : ""}
-          ${showReason ? `<div class="why">${lbT(this._hass, "why")}</div><div class="reason">${reasonHtml}</div>` : ""}
+          ${this._config.remote_stale ? `<div class="warning-notice">${lbEscape(lbT(this._hass, "remote.stale_notice"))}</div>` : ""}
+          ${showReason ? `<div class="why">${lbEscape(lbT(this._hass, "why"))}</div><div class="reason">${reasonHtml}</div>` : ""}
           ${showOfficialWarnings ? officialNotices.map((notice) => `<div class="warning-notice official-warning">${this._escape(notice)}</div>`).join("") : ""}
           ${showWarningNotice ? `<div class="warning-notice">${this._escape(warningNotice)}</div>` : ""}
-          ${showNight ? `<div class="night-advice"><ha-icon icon="mdi:weather-night"></ha-icon><div class="night-copy"><span class="night-title">${lbT(this._hass, "night.title")}</span><span class="night-text">${nightHtml}</span></div></div>` : ""}
-          ${showDetails && showDuration ? `<div class="duration"><span class="duration-label">${lbT(this._hass, "duration")}</span><span>${this._escape(durationText)}</span></div>` : ""}
+          ${showNight ? `<div class="night-advice"><ha-icon icon="mdi:weather-night"></ha-icon><div class="night-copy"><span class="night-title">${lbEscape(lbT(this._hass, "night.title"))}</span><span class="night-text">${nightHtml}</span></div></div>` : ""}
+          ${showDetails && showDuration ? `<div class="duration"><span class="duration-label">${lbEscape(lbT(this._hass, "duration"))}</span><span>${this._escape(durationText)}</span></div>` : ""}
           ${showDetails && customFacts !== null ? `<div class="facts">${customFacts}${hiddenCo2Warning}${hiddenWindowWarning}${rows.filter((row) => row.cls === "data-warning" && (row.icon === "mdi:weather-clock" || row.icon === "mdi:weather-cloudy-alert")).map((row) => `<div class="fact data-warning"><ha-icon icon="${row.icon}"></ha-icon><span>${row.html}</span></div>`).join("")}</div>` : (showDetails && rows.length ? `<div class="facts">${rows.map((row) => `<div class="fact ${row.cls || ""}"><ha-icon icon="${row.icon}"></ha-icon><span>${row.html}</span></div>`).join("")}</div>` : "")}
-          ${showDetails && !remote ? `<div class="hint">${lbT(this._hass, "hint")}</div>` : ""}
+          ${showDetails && !remote ? `<div class="hint">${lbEscape(lbT(this._hass, "hint"))}</div>` : ""}
         </div>` : ""}
       </ha-card>`;
+    lbSetOpacity(this.shadowRoot.querySelector("ha-card"), this._config.background_opacity);
 
     const infoToggle = this.shadowRoot.querySelector(".info-toggle");
     infoToggle?.addEventListener("click", (event) => {
@@ -1771,7 +1335,7 @@ class LueftungsberaterCard extends HTMLElement {
     const date = new Date(iso);
     if (!Number.isFinite(date.getTime())) return lbT(this._hass, "airing.none");
     const loc = lbLocale(this._hass);
-    const dayParts = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: this._hass?.config?.time_zone || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    const dayParts = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: lbDateOptions(this._hass, {}).timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
     // Use calendar dates in HA's configured time zone, not elapsed 24-hour blocks.
     const today = new Date();
     const dateKey = dayParts(date);
@@ -1782,16 +1346,16 @@ class LueftungsberaterCard extends HTMLElement {
       const d = new Date(Date.UTC(year, month - 1, localDay - days, 12));
       return new Intl.DateTimeFormat("en-CA", {timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit"}).format(d);
     };
-    const clock = new Intl.DateTimeFormat(loc, { hour: "2-digit", minute: "2-digit", timeZone: this._hass?.config?.time_zone || undefined }).format(date);
+    const clock = new Intl.DateTimeFormat(loc, lbDateOptions(this._hass,{hour:"2-digit",minute:"2-digit"})).format(date);
     if (dateKey === todayKey) return lbT(this._hass, "airing.today", { time: clock });
     if (dateKey === calendarBack(1)) return lbT(this._hass, "airing.yesterday", { time: clock });
     if (dateKey === calendarBack(2)) return lbT(this._hass, "airing.day_before", { time: clock });
-    const day = new Intl.DateTimeFormat(loc, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: this._hass?.config?.time_zone || undefined }).format(date);
+    const day = lbDateTime(this._hass, date, {year:"numeric",month:"2-digit",day:"2-digit"});
     return `${day}, ${clock}`;
   }
 
   _metricItems(a, tempUnit) {
-    const unavailable = () => `<span class="lb-missing">${lbT(this._hass,"metric.unavailable")}</span>`;
+    const unavailable = () => `<span class="lb-missing">${lbEscape(lbT(this._hass,"metric.unavailable"))}</span>`;
     // A configured but unresponsive contact is not proof of an open/closed
     // window. In particular, "open_minutes" may describe the LAST known
     // opening, not an opening which is still continuing right now.
@@ -1812,7 +1376,7 @@ class LueftungsberaterCard extends HTMLElement {
       // Historical close time is not the current airing. Do not display
       // "yesterday" while the contact is still open, even after 48 hours.
       last_airing: windowContactMissing
-        ? `<span class="lb-missing">${lbT(this._hass, "recommendation.window_state_unknown")}</span>`
+        ? `<span class="lb-missing">${lbEscape(lbT(this._hass, "window_contact_unavailable"))}</span>`
         : a.has_window_contacts && a.window_open
         ? this._metric(
             this._openDuration(a.open_minutes)
@@ -1826,7 +1390,7 @@ class LueftungsberaterCard extends HTMLElement {
       humidity_delta: locValue(a.absolute_humidity_difference, "g/m³", a.source_absolute_humidity_difference),
       // A configured contact in grace/unavailable is not a proven closed window.
       window_state: windowContactMissing
-        ? `<span class="lb-missing">${lbT(this._hass, "recommendation.window_state_unknown")}</span>`
+        ? `<span class="lb-missing">${lbEscape(lbT(this._hass, "window_contact_unavailable"))}</span>`
         : (a.window_open ? lbT(this._hass,"window.open") : lbT(this._hass,"recommendation.keep_closed")),
       temp_in: locValue(this._displayTemperature(a.temperature_inside,tempUnit),tempUnit,a.source_temperature_inside),
       temp_out: locValue(this._displayTemperature(a.temperature_outside,tempUnit),tempUnit,a.source_temperature_outside),
@@ -1962,23 +1526,21 @@ class LueftungsberaterCard extends HTMLElement {
       // Only trusted MDI names are allowed to become element attributes.
       const safeIcon = /^mdi:[a-z0-9-]+$/.test(icon) ? icon : defaultIcon;
       const visibleLabel = this._escape(label);
-      return `<div class="lb-field"><ha-icon icon="${safeIcon}"></ha-icon><span class="lb-field-copy"><span class="lb-field-label">${visibleLabel}</span><span class="lb-field-value">${values[key] ?? lbT(this._hass, "metric.unavailable")}</span></span></div>`;
+      return `<div class="lb-field"><ha-icon icon="${safeIcon}"></ha-icon><span class="lb-field-copy"><span class="lb-field-label">${visibleLabel}</span><span class="lb-field-value">${values[key] ?? lbEscape(lbT(this._hass, "metric.unavailable"))}</span></span></div>`;
     };
     const fields = (group) => lbFieldsInOrder(available, group, settings).filter((f) => lbFieldVisible(f, settings));
     const generic = fields("general");
     const general = generic.length ? `<div class="lb-general">${generic.map(renderField).join("")}</div>` : "";
     const panels = sideOrder.map((side) => {
       const items = fields(side);
-      return items.length ? `<section class="lb-side"><h4>${lbT(this._hass, "editor."+side)}</h4>${items.map(renderField).join("")}</section>` : "";
+      return items.length ? `<section class="lb-side"><h4>${lbEscape(lbT(this._hass, "editor."+side))}</h4>${items.map(renderField).join("")}</section>` : "";
     }).filter(Boolean);
     const split = settings.layout === "split" && panels.length > 1;
     return `<div class="lb-custom ${split ? "lb-split" : ""} lb-${density}">${general}${panels.length ? `<div class="lb-sides">${panels.join("")}</div>` : ""}</div>`;
   }
 
   _escape(value) {
-    const div = document.createElement("div");
-    div.textContent = String(value ?? "");
-    return div.innerHTML;
+    return lbEscape(value);
   }
 }
 
@@ -1990,8 +1552,8 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((card) => card.type === "lueftungsberater-card")) {
   window.customCards.push({
     type: "lueftungsberater-card",
-    name: lbT(null, "picker.room.name"),
-    description: lbT(null, "picker.room.description"),
+    get name() { return lbPicker("picker.room.name"); },
+    get description() { return lbPicker("picker.room.description"); },
     preview: false,
     getEntitySuggestion: (hass, entityId) => {
       const stateObj = hass.states[entityId];
@@ -2145,15 +1707,15 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       const stateObj = states[entityId];
       return `${entityId}:${stateObj?.state || ""}:${stateObj?.last_updated || ""}`;
     });
-    return `${lbLanguage(hass)}|${advisors.join("|")}`;
+    return `${lbProfileSignature(hass)}|${advisors.join("|")}`;
   }
 
   set hass(hass) {
+    lbWatchLanguage(this, hass);
     if (this._dialog && this._dialogLocation && window.location.pathname !== this._dialogLocation) {
       this._destroyDialog();
     }
     const first = !this._hass;
-    const previousLanguage = this._hass ? lbLanguage(this._hass) : null;
     const signature = this._localSignatureFor(hass);
     this._hass = hass;
     this._ensureShell();
@@ -2172,7 +1734,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
 
     const connectionChanged = Boolean(this._remoteWatchConnection &&
       this._remoteWatchConnection !== hass.connection);
-    if (first || previousLanguage !== lbLanguage(hass) || connectionChanged) this._fetchRemote();
+    if (first || connectionChanged) this._fetchRemote();
     lbEnsureRemoteEntryWatch(this);
     this._ensureRemoteTimer();
   }
@@ -2236,9 +1798,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
   }
 
   _escape(value) {
-    const div = document.createElement("div");
-    div.textContent = String(value ?? "");
-    return div.innerHTML;
+    return lbEscape(value);
   }
 
   _isAdvisorEntity(stateObj) {
@@ -2350,7 +1910,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       if (explicit && !explicit.has(stateObj.entity_id)) continue;
       const a = stateObj.attributes || {};
       const instanceId = String(a.instance_id || "legacy-local");
-      const instanceName = String(a.instance_name || "Lüftungsassistent");
+      const instanceName = String(a.instance_name || lbT(this._hass, "assistant_name"));
       const groupId = `local:${instanceId}`;
       if (this._hiddenRooms(groupId).has(stateObj.entity_id)) continue;
       if (!groups.has(instanceId)) {
@@ -2408,8 +1968,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
         })?.recommendation;
         // The former v0.12.0 schema exposed a room closing text in this
         // ventilation overview. Use its separately preserved native key.
-        if (legacyVentilationKey) return LB_I18N[lbLanguage(this._hass)]?.[`recommendation.${legacyVentilationKey}`]
-          || LB_I18N.en[`recommendation.${legacyVentilationKey}`]
+        if (legacyVentilationKey) return lbValue(this._hass, `recommendation.${legacyVentilationKey}`)
           || lbT(this._hass, "recommendation.unknown");
         return translated || attrs.recommendation || lbT(this._hass, `recommendation.${state}`);
       })(),
@@ -2425,7 +1984,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     return (this._remoteGroups || []).map((rawGroup) => {
       const group = {
         id: String(rawGroup.id),
-        name: String(rawGroup.name || "Lüftungsassistent"),
+        name: String(rawGroup.name || lbT(this._hass, "assistant_name")),
         available: rawGroup.available !== false,
         remote: true,
         rooms: [],
@@ -2464,10 +2023,10 @@ class LueftungsberaterOverviewCard extends HTMLElement {
   _roomRow(room, groupId) {
     const badges = [];
     if (room.windowOpen) {
-      badges.push(`<span class="badge"><ha-icon icon="mdi:window-open-variant"></ha-icon>${lbT(this._hass, "overview.open")}</span>`);
+      badges.push(`<span class="badge"><ha-icon icon="mdi:window-open-variant"></ha-icon>${lbEscape(lbT(this._hass, "overview.open"))}</span>`);
     }
     if (room.remoteAccess) {
-      badges.push(`<span class="badge remote"><ha-icon icon="mdi:lan-connect"></ha-icon>${lbT(this._hass, "overview.remote_used")}</span>`);
+      badges.push(`<span class="badge remote"><ha-icon icon="mdi:lan-connect"></ha-icon>${lbEscape(lbT(this._hass, "overview.remote_used"))}</span>`);
     }
     const badge = badges.join("");
     return `
@@ -2557,7 +2116,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
 
     let content;
     if (!groups.length) {
-      content = `<div class="empty"><ha-icon icon="mdi:home-search-outline"></ha-icon><div><strong>${lbT(this._hass, "overview.empty_title")}</strong><span>${lbT(this._hass, "overview.empty_description")}</span></div></div>`;
+      content = `<div class="empty"><ha-icon icon="mdi:home-search-outline"></ha-icon><div><strong>${lbEscape(lbT(this._hass, "overview.empty_title"))}</strong><span>${lbEscape(lbT(this._hass, "overview.empty_description"))}</span></div></div>`;
     } else if (groups.length === 1 && groups[0].available && groups[0].rooms.length) {
       const group = groups[0];
       const remoteNote = (!group.remote && group.remoteAccessCount > 0)
@@ -2588,9 +2147,9 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     dialog.innerHTML = `
       <div class="dialog-shell">
         <div class="dialog-header">
-          <button type="button" id="dialog-back" class="dialog-action hidden" aria-label="${lbT(this._hass, "overview.back")}"><ha-icon icon="mdi:arrow-left"></ha-icon></button>
+          <button type="button" id="dialog-back" class="dialog-action hidden" aria-label="${lbEscape(lbT(this._hass, "overview.back"))}"><ha-icon icon="mdi:arrow-left"></ha-icon></button>
           <div id="dialog-title" class="dialog-title"></div>
-          <button type="button" id="dialog-close" class="dialog-action" aria-label="${lbT(this._hass, "overview.close")}"><ha-icon icon="mdi:close"></ha-icon></button>
+          <button type="button" id="dialog-close" class="dialog-action" aria-label="${lbEscape(lbT(this._hass, "overview.close"))}"><ha-icon icon="mdi:close"></ha-icon></button>
         </div>
         <div id="dialog-body" class="dialog-body"></div>
       </div>`;
@@ -2747,8 +2306,8 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((card) => card.type === "lueftungsberater-overview-card")) {
   window.customCards.push({
     type: "lueftungsberater-overview-card",
-    name: lbT(null, "picker.overview.name"),
-    description: lbT(null, "picker.overview.description"),
+    get name() { return lbPicker("picker.overview.name"); },
+    get description() { return lbPicker("picker.overview.description"); },
     preview: false,
   });
 }
@@ -2760,12 +2319,23 @@ class LueftungsberaterCardEditor extends HTMLElement {
     this._hassSignature = null;
   }
 
+  disconnectedCallback() {
+    if (this._opacityFrame != null) cancelAnimationFrame(this._opacityFrame);
+    this._opacityFrame = null;
+  }
+
   setConfig(config) {
+    if (this._config && JSON.stringify(this._config) === JSON.stringify(config)) return;
+    if (this._config && lbOpacityOnly(this._config, config) && this.shadowRoot?.activeElement?.id === "background_opacity") {
+      this._config = { ...config };
+      return;
+    }
     this._config = { ...config };
     this._render();
   }
 
   set hass(hass) {
+    lbWatchLanguage(this, hass);
     const signature = this._signature(hass);
     this._hass = hass;
     if (signature !== this._hassSignature) {
@@ -2787,7 +2357,7 @@ class LueftungsberaterCardEditor extends HTMLElement {
   _signature(hass) {
     if (!hass) return "none";
     const entities = this._advisorEntities(hass).map((stateObj) => `${stateObj.entity_id}:${this._name(stateObj)}:${lbConfiguredFields(stateObj.attributes).map(f=>f[0]).join(",")}`);
-    return `${lbLanguage(hass)}|${entities.join("|")}`;
+    return `${lbProfileSignature(hass)}|${entities.join("|")}`;
   }
 
   _name(stateObj) {
@@ -2795,9 +2365,7 @@ class LueftungsberaterCardEditor extends HTMLElement {
   }
 
   _escape(value) {
-    const div = document.createElement("div");
-    div.textContent = String(value ?? "");
-    return div.innerHTML;
+    return lbEscape(value);
   }
 
   _changed(patch) {
@@ -2845,17 +2413,17 @@ class LueftungsberaterCardEditor extends HTMLElement {
         .hint { color: var(--secondary-text-color); font-size: 12px; line-height: 1.4; }
       </style>
       <div class="editor">
-        <label>${lbT(this._hass, "editor.room")}<select id="entity"><option value="">${lbT(this._hass, "editor.select_room")}</option>${entities.map((stateObj) => `<option value="${this._escape(stateObj.entity_id)}" ${stateObj.entity_id === current ? "selected" : ""}>${this._escape(this._name(stateObj))}</option>`).join("")}</select></label>
-        <label>${lbT(this._hass, "editor.card_name")}<input id="name" type="text" value="${this._escape(this._config.name || "")}" placeholder="${this._escape(lbT(this._hass, "editor.card_name_placeholder"))}" /></label>
-        <div class="hint">${lbT(this._hass, "editor.room_hint")}</div>
-        <label>${lbT(this._hass, "editor.background_opacity")}
+        <label>${lbEscape(lbT(this._hass, "editor.room"))}<select id="entity"><option value="">${lbEscape(lbT(this._hass, "editor.select_room"))}</option>${entities.map((stateObj) => `<option value="${this._escape(stateObj.entity_id)}" ${stateObj.entity_id === current ? "selected" : ""}>${this._escape(this._name(stateObj))}</option>`).join("")}</select></label>
+        <label>${lbEscape(lbT(this._hass, "editor.card_name"))}<input id="name" type="text" value="${this._escape(this._config.name || "")}" placeholder="${this._escape(lbT(this._hass, "editor.card_name_placeholder"))}" /></label>
+        <div class="hint">${lbEscape(lbT(this._hass, "editor.room_hint"))}</div>
+        <label>${lbEscape(lbT(this._hass, "editor.background_opacity"))}
           <select id="background_mode">
-            <option value="theme" ${this._config.background_opacity === undefined ? "selected" : ""}>${lbT(this._hass, "editor.background_theme")}</option>
-            <option value="manual" ${this._config.background_opacity !== undefined ? "selected" : ""}>${lbT(this._hass, "editor.background_manual")}</option>
+            <option value="theme" ${this._config.background_opacity === undefined ? "selected" : ""}>${lbEscape(lbT(this._hass, "editor.background_theme"))}</option>
+            <option value="manual" ${this._config.background_opacity !== undefined ? "selected" : ""}>${lbEscape(lbT(this._hass, "editor.background_manual"))}</option>
           </select>
         </label>
         <label id="background_opacity_row" ${this._config.background_opacity === undefined ? "hidden" : ""}>
-          <input id="background_opacity" type="range" min="0" max="100" step="1" value="${Math.min(100,Math.max(0,Number(this._config.background_opacity ?? 100)||0))}" aria-label="${lbT(this._hass, "editor.background_opacity")}" />
+          <input id="background_opacity" type="range" min="0" max="100" step="1" value="${Math.min(100,Math.max(0,Number(this._config.background_opacity ?? 100)||0))}" aria-label="${lbEscape(lbT(this._hass, "editor.background_opacity"))}" />
           <output id="background_opacity_value">${Math.min(100,Math.max(0,Number(this._config.background_opacity ?? 100)||0))}%</output>
         </label>
         ${lbViewEditorHtml(this._hass, this._config, lbConfiguredFields(this._hass?.states?.[current]?.attributes || {}), v=>this._escape(v))}
@@ -2868,10 +2436,17 @@ class LueftungsberaterCardEditor extends HTMLElement {
     });
     this.shadowRoot.querySelector("#background_opacity")?.addEventListener("input", event => {
       this.shadowRoot.querySelector("#background_opacity_value").textContent = `${event.target.value}%`;
+      this._previewOpacity = Number(event.target.value);
+      if (this._opacityFrame == null) this._opacityFrame = requestAnimationFrame(() => {
+        this._opacityFrame = null;
+        if (this._previewOpacity !== this._config.background_opacity) this._changed({background_opacity:this._previewOpacity});
+      });
     });
     this.shadowRoot.querySelector("#background_opacity")?.addEventListener("change", event => {
       const value = Number(event.target.value);
-      if (Number.isFinite(value)) this._changed({background_opacity: Math.max(0,Math.min(100,Math.round(value)))});
+      if (this._opacityFrame != null) cancelAnimationFrame(this._opacityFrame);
+      this._opacityFrame = null;
+      if (Number.isFinite(value) && value !== this._config.background_opacity) this._changed({background_opacity: Math.max(0,Math.min(100,Math.round(value)))});
     });
     lbBindViewEditor(this.shadowRoot, this._hass, this._config, lbConfiguredFields(this._hass?.states?.[current]?.attributes || {}), next=>{
       this._changed({display_settings: next || undefined});this._render();
@@ -2920,8 +2495,8 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
+    lbWatchLanguage(this, hass);
     const first = !this._hass;
-    const previousLanguage = this._hass ? lbLanguage(this._hass) : null;
     const signature = this._localSignature(hass);
     this._hass = hass;
     if (signature !== this._hassSignature) {
@@ -2930,7 +2505,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
     }
     const connectionChanged = Boolean(this._remoteWatchConnection &&
       this._remoteWatchConnection !== hass.connection);
-    if (first || previousLanguage !== lbLanguage(hass) || connectionChanged) this._fetchRemote();
+    if (first || connectionChanged) this._fetchRemote();
     lbEnsureRemoteEntryWatch(this);
     this._ensureRemoteTimer();
   }
@@ -3014,9 +2589,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
   }
 
   _escape(value) {
-    const div = document.createElement("div");
-    div.textContent = String(value ?? "");
-    return div.innerHTML;
+    return lbEscape(value);
   }
 
   _isAdvisorEntity(stateObj) {
@@ -3043,7 +2616,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
       if (!groups.has(groupId)) {
         groups.set(groupId, {
           id: groupId,
-          name: String(a.instance_name || "Lüftungsassistent"),
+          name: String(a.instance_name || lbT(this._hass, "assistant_name")),
           remote: false,
           available: true,
           rooms: [],
@@ -3071,7 +2644,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
     return (this._remoteGroups || []).map((rawGroup) => {
       const group = {
         id: String(rawGroup.id),
-        name: String(rawGroup.name || "Lüftungsassistent"),
+        name: String(rawGroup.name || lbT(this._hass, "assistant_name")),
         remote: true,
         available: rawGroup.available !== false,
         rooms: [],
@@ -3117,7 +2690,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
     if (!hass) return "none";
     const groups = this._localGroups(hass)
       .flatMap((group) => group.rooms.map((room) => `${group.id}:${group.name}:${room.key}:${room.name}`));
-    return `${lbLanguage(hass)}|${groups.join("|")}`;
+    return `${lbProfileSignature(hass)}|${groups.join("|")}`;
   }
 
   _remoteStructureSignature() {
@@ -3257,9 +2830,9 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
         .hint { color: var(--secondary-text-color); font-size: 12px; line-height: 1.4; }
       </style>
       <div class="editor">
-        <label class="title">${lbT(this._hass, "editor.title")}<input id="title" type="text" value="${this._escape(this._config.title || "")}" /></label>
+        <label class="title">${lbEscape(lbT(this._hass, "editor.title"))}<input id="title" type="text" value="${this._escape(this._config.title || "")}" /></label>
         <div class="groups">
-          <strong>${lbT(this._hass, "editor.installations")}</strong>
+          <strong>${lbEscape(lbT(this._hass, "editor.installations"))}</strong>
           ${groups.map((group, groupIndex) => {
             const groupChecked = !hiddenGroups.has(group.id);
             const groupType = group.remote ? lbT(this._hass, "editor.remote") : lbT(this._hass, "editor.local");
@@ -3288,9 +2861,9 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
                 </label>`;
               }).join("")}</div>` : ""}
             </div>`;
-          }).join("") || `<span class="hint">${lbT(this._hass, "overview.empty_title")}</span>`}
+          }).join("") || `<span class="hint">${lbEscape(lbT(this._hass, "overview.empty_title"))}</span>`}
         </div>
-        <div class="hint">${lbT(this._hass, "editor.rooms_hint")}</div>
+        <div class="hint">${lbEscape(lbT(this._hass, "editor.rooms_hint"))}</div>
         ${lbViewEditorHtml(this._hass, this._config, [...new Map(groups.flatMap(g=>g.rooms).flatMap(r=>lbConfiguredFields(r.attributes || this._hass?.states?.[r.entityId]?.attributes || {})).map(f=>[f[0],f])).values()], v=>this._escape(v))}
       </div>`;
 
@@ -3357,23 +2930,9 @@ if (!customElements.get("lueftungsberater-overview-card-editor")) {
 }
 
 // History-only UI labels. Actual thresholds remain exclusively Python-owned.
-const LB_HISTORY_LABELS = {
-  co2_in:['CO₂ innen','CO₂ indoor','CO₂ iç'],co2_out:['CO₂ außen','CO₂ outdoor','CO₂ dış'],
-  temp_in:['Temperatur innen','Indoor temperature','İç sıcaklık'],temp_out:['Temperatur außen','Outdoor temperature','Dış sıcaklık'],
-  target_temp:['Solltemperatur','Target temperature','Hedef sıcaklık'],surface_temp:['Oberflächentemperatur','Surface temperature','Yüzey sıcaklığı'],
-  surface_humidity:['Oberflächenfeuchte','Surface humidity','Yüzey nemi'],absolute_delta:['Feuchtedifferenz','Humidity difference','Nem farkı'],
-  humidity_in:['Luftfeuchte innen','Indoor humidity','İç nem'],humidity_out:['Luftfeuchte außen','Outdoor humidity','Dış nem'],
-  absolute_in:['Absolute Feuchte innen','Indoor absolute humidity','İç mutlak nem'],absolute_out:['Absolute Feuchte außen','Outdoor absolute humidity','Dış mutlak nem'],
-  pm25_in:['PM2,5 innen','PM2.5 indoor','PM2,5 iç'],pm25_out:['PM2,5 außen','PM2.5 outdoor','PM2,5 dış'],
-  pm10_in:['PM10 innen','PM10 indoor','PM10 iç'],pm10_out:['PM10 außen','PM10 outdoor','PM10 dış'],
-  no2_in:['NO₂ innen','NO₂ indoor','NO₂ iç'],no2_out:['NO₂ außen','NO₂ outdoor','NO₂ dış'],
-  o3_out:['Ozon außen','Outdoor ozone','Dış ozon'],voc_in:['TVOC innen','Indoor TVOC','İç TVOC'],
-  voc_out:['TVOC außen','Outdoor TVOC','Dış TVOC'],hcho_in:['Formaldehyd innen','Indoor formaldehyde','İç formaldehit'],
-  wind_out:['Wind außen','Outdoor wind','Dış rüzgâr'],gust_out:['Böen außen','Outdoor gusts','Dış rüzgâr hamleleri'],
-};
-function lbHistoryLabel(hass,key) {
-  const ix=lbLanguage(hass)==='en'?1:lbLanguage(hass)==='tr'?2:0;
-  return LB_HISTORY_LABELS[key]?.[ix]||key;
+const LB_HISTORY_METRICS = ["co2_in","co2_out","temp_in","temp_out","target_temp","surface_temp","surface_humidity","absolute_delta","humidity_in","humidity_out","absolute_in","absolute_out","pm25_in","pm25_out","pm10_in","pm10_out","no2_in","no2_out","o3_out","voc_in","voc_out","hcho_in","wind_out","gust_out"];
+function lbHistoryLabel(hass, key) {
+  return lbT(hass, `history.metric.${key}`);
 }
 
 const LB_HISTORY_PALETTE = ['#b6ac25', '#2f9cbc', '#7ab01c', '#2a61cb', '#46af2c', '#2f20cb', '#23a942', '#7e31c4', '#1ebe88', '#bc28c3', '#2997a3', '#a8d421', '#2569b6', '#5cbc2f', '#1c20b0', '#2acb3b', '#612caf', '#20cb7d', '#9323a9', '#31c4c1', '#abbe1e', '#2883c3', '#60a329', '#213dd4'];
@@ -3382,7 +2941,7 @@ function lbHistoryColorFamily(key){
   // Paired indoor/outdoor measurements share a default paint, never a limit.
   return key.replace(/_(in|out)$/,'');
 }
-const LB_HISTORY_COLOR_FAMILIES=[...new Set(Object.keys(LB_HISTORY_LABELS).map(lbHistoryColorFamily))];
+const LB_HISTORY_COLOR_FAMILIES=[...new Set(LB_HISTORY_METRICS.map(lbHistoryColorFamily))];
 const LB_HISTORY_NAMED_COLORS={co2:'#309cdb',temp:'#e4b14b',humidity:'#8ab94e',pm25:'#a178e4',pm10:'#a8c74d',voc:'#23b9a8'};
 function lbHistoryDefaultColor(key){
   const index=LB_HISTORY_COLOR_FAMILIES.indexOf(lbHistoryColorFamily(key));
@@ -3394,10 +2953,8 @@ function lbHistoryFocusFamily(key){
   if(family==='humidity'||family==='surface_humidity')return 'humidity';
   return family;
 }
-function lbHistoryFocusLabel(hass,family){
-  const lang=lbLanguage(hass);
-  const names={co2:['CO₂','CO₂','CO₂'],temp:['Temp.','Temp.','Sıcaklık'],humidity:['Feuchte','Humidity','Nem'],pm25:['PM2,5','PM2.5','PM2,5'],pm10:['PM10','PM10','PM10'],voc:['VOC','VOC','VOC'],no2:['NO₂','NO₂','NO₂'],o3:['Ozon','Ozone','Ozon'],absolute:['Abs. Feuchte','Abs. humidity','Mutlak nem'],wind:['Wind','Wind','Rüzgâr']};
-  return (names[family]||[family,family,family])[lang==='en'?1:lang==='tr'?2:0];
+function lbHistoryFocusLabel(hass, family) {
+  return lbT(hass, `history.focus.${family}`);
 }
 
 // Scales are keyed by physical measurement family, not by curve order.
@@ -3425,6 +2982,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._metrics = [];
+    this._helperRefreshTimers = new Set();
     this._series = new Map();
     this._history = [];
     this._plotCache = new Map();
@@ -3492,19 +3050,29 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     this._refresh();
   }
   set hass(hass) {
+    lbWatchLanguage(this, hass);
     const previous = this._hass;
     this._hass = hass;
     const current = this._config?.entity ? hass.states?.[this._config.entity] : null;
     const key = `${this._config?.entity||''}:${current?.last_updated||''}:${current?.attributes?.target_temperature||''}`;
-    if (!previous) {
+    if (!previous || lbLanguage(previous) !== lbLanguage(hass)) {
+      this._configRevision++;
       this._stateKey = key;
       this._refresh();
+    } else if (lbProfileSignature(previous) !== lbProfileSignature(hass)) {
+      this._plotCache.clear();
+      this._stripCache=null;
+      this._render();
+      if (this._stateKey!==key) this._scheduleStateRefresh();
+      this._stateKey=key;
     } else if(this._stateKey!==key){
       this._stateKey=key;
       this._scheduleStateRefresh();
     }
   }
   connectedCallback() {
+    this._detached = false;
+    this._storagePosition = null;
     if (typeof ResizeObserver !== 'undefined') {
       this._resizeObserver = new ResizeObserver(entries=>{
         const size=entries[0]?.contentRect?.width;
@@ -3525,6 +3093,16 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     if(!this._loading)this._refresh();
   }
   disconnectedCallback() {
+    this._detached = true;
+    this._configRevision++;
+    this._refreshAgain = false;
+    this._pointerDragging = false;
+    this._updateCursorReadout = null;
+    this._returnLive();
+    if (this._pointerFrame) cancelAnimationFrame(this._pointerFrame);
+    this._pointerFrame = null;
+    for (const timer of this._helperRefreshTimers) clearTimeout(timer);
+    this._helperRefreshTimers.clear();
     clearInterval(this._timer);
     clearTimeout(this._stateRefreshTimer);
     this._stateRefreshTimer=null;
@@ -3537,24 +3115,65 @@ class LueftungsberaterHistoryCard extends HTMLElement {
   getCardSize() {return 6;}
   static getConfigElement() {return document.createElement('lueftungsberater-history-card-editor');}
   static getStubConfig() {return {type:'custom:lueftungsberater-history-card'};}
-  _selectCursor(timestamp) {
-    if(!Number.isFinite(timestamp))return;
-    this._cursor=timestamp;
+  _scheduleHelperRefresh(revision) {
+    const timer = setTimeout(() => {
+      this._helperRefreshTimers.delete(timer);
+      if (this.isConnected && revision === this._configRevision) this._refresh();
+    }, 2200);
+    this._helperRefreshTimers.add(timer);
+  }
+  _persistenceKey() {
+    const entity = this._config?.entity;
+    if (!entity) return null;
+    if (this._storagePosition == null && this.isConnected) {
+      const positions = [];
+      // Distinguish repeated cards for one room by their slots in this view.
+      for (let element = this; element; ) {
+        const parent = element.parentNode;
+        if (parent?.children) positions.push(Array.prototype.indexOf.call(parent.children, element));
+        element = parent || element.host;
+      }
+      this._storagePosition = positions.reverse().join(".");
+    }
+    return `lueftungsberater-history:expanded:${window.location?.pathname || ""}:${entity}:${this._storagePosition || ""}`;
+  }
+  _isExpanded() {
+    const key = this._persistenceKey();
+    if (key !== this._expandedKey) {
+      this._expandedKey = key;
+      this._expanded = true;
+      try { if (key) this._expanded = window.localStorage.getItem(key) !== "0"; } catch { /* session only */ }
+    }
+    return this._expanded !== false;
+  }
+  _setExpanded(value) {
+    this._expanded = value;
+    const key = this._persistenceKey();
+    try { if (key) window.localStorage.setItem(key, value ? "1" : "0"); } catch { /* session only */ }
+    this._render();
+  }
+  _returnLive() {
     clearTimeout(this._cursorIdleTimer);
-    // Only USER activity resets this timer. Neither fresh Recorder rows nor
-    // automatic status updates may keep a historical inspection pinned.
-    this._cursorIdleTimer=setTimeout(()=>{
-      this._cursorIdleTimer=null;
-      this._cursor=null;
-      // Refresh gives us the latest time range and the newest Recorder rows;
-      // _refresh() is safe even if another request is still in flight.
-      if(this.isConnected)this._refresh();
-      else this._render();
-    },5*60*1000);
+    this._cursorIdleTimer = null;
+    this._cursor = null;
+    this._updateCursorReadout?.();
+  }
+  _selectCursor(timestamp) {
+    if (!Number.isFinite(timestamp)) return;
+    if (timestamp >= this._end) {
+      this._returnLive();
+      return;
+    }
+    this._cursor = Math.max(this._start, timestamp);
+    clearTimeout(this._cursorIdleTimer);
+    this._cursorIdleTimer = setTimeout(() => {
+      this._returnLive();
+      this._render();
+    }, 5 * 60 * 1000);
   }
   _source() {return this._hass?.states?.[this._config?.entity];}
   _language() {return lbLanguage(this._hass);}
-  _fmt(n, digits=1) {return Number(n).toLocaleString(lbLocale(this._hass), {maximumFractionDigits:digits});}
+  _fmt(n, digits=1) {return lbNumberOptions(this._hass, digits).format(n);}
   _esc(s) {return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   _color(metric, index) {
     const fromUser = this._config?.colors?.[metric];
@@ -3655,12 +3274,12 @@ class LueftungsberaterHistoryCard extends HTMLElement {
   _historyAxisLabel(timestamp, otherTimestamp, hours) {
     const date=new Date(timestamp),other=new Date(otherTimestamp);
     const locale=lbLocale(this._hass);
-    const sameDay=date.toLocaleDateString(locale)===other.toLocaleDateString(locale);
+    const sameDay=date.toLocaleDateString(locale,lbDateOptions(this._hass,{}))===other.toLocaleDateString(locale,lbDateOptions(this._hass,{}));
     const options=Number(hours)<=6&&sameDay
       ?{hour:'2-digit',minute:'2-digit'}
       :{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',
         ...(date.getFullYear()!==other.getFullYear()?{year:'numeric'}:{})};
-    return date.toLocaleString(locale,options);
+    return lbDateTime(this._hass,date,options);
   }
   _selected() {
     const all = new Set(this._metrics.map(x=>x.key));
@@ -3671,6 +3290,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     return this._metrics.filter(m=>m.key.split('_')[0]===preferred.key.split('_')[0]).map(m=>m.key);
   }
   async _refresh() {
+    if (this._detached) return;
     if (this._loading) {this._refreshAgain=true;return;}
     if (!this._hass || !this._config?.entity || !this._hass.callWS) return;
     clearTimeout(this._stateRefreshTimer);
@@ -3687,13 +3307,8 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       this._plotCache.clear();this._stripCache=null;
       this._cursor=null;
     }
-    // Compare against the PREVIOUS right edge. A live cursor must follow
-    // the moving window; a deliberately selected historical point stays pinned.
-    const wasAtLiveEdge = this._cursor===null || !Number.isFinite(this._end)
-      || Math.abs(this._cursor-this._end)<=1000;
     this._start=start.getTime();this._end=end.getTime();
-    if(wasAtLiveEdge || !Number.isFinite(this._cursor) || this._cursor<this._start || this._cursor>this._end)
-      this._cursor=this._end;
+    if (this._cursor !== null && (this._cursor<this._start || this._cursor>this._end)) this._returnLive();
     const checkRevision=()=>{if(revision!==this._configRevision){const error=new Error('stale history request');error.stale=true;throw error;}};
     this._loading = true;
     this._notice = null;
@@ -3725,18 +3340,13 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       this._historyStoreReadonly = roomInfo.history_store_readonly === true;
       this._failedHistoryMetrics = [...failedHelpers];
       if (this._historyStoreReadonly) {
-        this._notice = this._language()==='de'
-          ? 'Historien-Einstellungen sind beschädigt oder nicht lesbar (schreibgeschützt). Bitte Speicherdatei prüfen.'
-          : this._language()==='tr'
-            ? 'Geçmiş ayarları bozuk veya okunamıyor; veri dosyası yazmaya karşı korumalı.'
-            : 'History preferences are damaged or unreadable (read-only). Repair the stored file.';
+        this._notice = lbT(this._hass, 'history.history_preferences_are_damaged_or_unreadable');
       } else if (failedHelpers.size) {
-        const lang = this._language();
         const labels = [...failedHelpers].join(', ');
         const unavailable = roomInfo.failure_reason === 'registry_unavailable';
         this._notice = (unavailable
-          ? (lang==='de'?'Historien-Registrierung konnte nicht überprüft werden':lang==='tr'?'Geçmiş sensör kaydı doğrulanamadı':'History entity registration could not be verified')
-          : (lang==='de'?'Historien-Sensoranlage nach mehreren Versuchen fehlgeschlagen':lang==='tr'?'Geçmiş sensörleri birkaç denemeden sonra oluşturulamadı':'History helper registration failed after repeated attempts')) + ` (${labels}).`;
+          ? (lbT(this._hass, 'history.history_entity_registration_could_not_be'))
+          : (lbT(this._hass, 'history.history_helper_registration_failed_after_repeated'))) + ` (${labels}).`;
       }
       const knownHelpers = new Map(Object.entries(roomInfo.helpers||{}));
       const selected = this._selected();
@@ -3776,12 +3386,10 @@ class LueftungsberaterHistoryCard extends HTMLElement {
             enabled.add('decision');
             // A helper starts at the present, not retroactively. Re-query
             // once HA has registered its new Recorder source.
-            if(this.isConnected)setTimeout(()=>{if(this.isConnected&&revision===this._configRevision)this._refresh();},2200);
+            if(this.isConnected)this._scheduleHelperRefresh(revision);
           } catch(error){
             this._enableRequested.delete(request);
-            this._notice=this._language()==='de'
-              ? 'Entscheidungsaufzeichnung konnte nicht gestartet werden.'
-              : 'Decision history could not be enabled.';
+            this._notice=lbT(this._hass, 'history.decision_history_could_not_be_enabled');
           }
         }
       }
@@ -3863,11 +3471,11 @@ class LueftungsberaterHistoryCard extends HTMLElement {
           checkRevision();
           this._roomId = result.room;
           // Refresh after HA has had a chance to register the entities.
-          if(this.isConnected)setTimeout(()=>{if(this.isConnected&&revision===this._configRevision)this._refresh();},2200);
+          if(this.isConnected)this._scheduleHelperRefresh(revision);
         } catch (error) {
           if(error.stale)throw error;
           retryRequests.forEach(k=>this._enableRequested.delete(scopedRequest(k)));
-          this._notice = this._language()==='de'?'Aufzeichnung konnte nicht aktiviert werden (Administratorrechte/Recorder prüfen).':'Recording could not be enabled (check administrator rights and Recorder).';
+          this._notice = lbT(this._hass, 'history.recording_could_not_be_enabled_check');
         }
       }
       const mirrorMap = lookupMirrors();
@@ -3932,9 +3540,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       }));
       if(this._historyFetchFailed.size){
         const failureCount=this._historyFetchFailed.size;
-        this._notice=(this._language()==='de'
-          ? `${failureCount} Verlaufsquelle(n) derzeit nicht abrufbar; verfügbare Kurven bleiben sichtbar.`
-          : `${failureCount} history source(s) unavailable; other curves remain visible.`);
+        this._notice=(lbT(this._hass, 'history.failurecount_history_source_s_unavailable_other', {failureCount}));
       }
       this._historyInvalidUnits=selected.some(key=>(this._series.get(key)||[]).some(point=>point.invalidUnit));
       // Display range starts at the oldest genuine measurement while a fresh
@@ -3972,21 +3578,17 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       }
       // Follow the moving right edge only when the cursor was actually there.
       // A manually selected historical timestamp must survive refreshes.
-      const followedEnd=this._cursor===null || !Number.isFinite(this._end) || Math.abs(this._cursor-this._end)<=1000;
-      // _updateGrowingWindow() has already chosen the display left edge.
       this._end=end.getTime();
-      if (followedEnd || this._cursor>this._end || this._cursor<this._start) this._cursor=this._end;
+      if (this._cursor !== null && (this._cursor>this._end || this._cursor<this._start)) this._returnLive();
     } catch (error) {
-      if(!error.stale){
+      if (!error?.stale && revision === this._configRevision) {
         console.warn('[Lüftungsassistent] History refresh failed',error);
-        this._notice = this._language()==='de'
-          ? 'Historie konnte nicht vollständig geladen werden. Bitte HA-Protokoll und Berechtigungen prüfen.'
-          : 'History loading failed. Check the HA log and permissions.';
+        this._notice = lbT(this._hass, 'history.history_loading_failed_check_the_ha');
       }
     } finally {
       this._loading=false;
       if(revision===this._configRevision)this._render();
-      if(this._refreshAgain || revision!==this._configRevision){
+      if(!this._detached && (this._refreshAgain || revision!==this._configRevision)){
         this._refreshAgain=false;
         Promise.resolve().then(()=>this._refresh());
       }
@@ -4302,7 +3904,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       const bridge=run.from>=start && run.start>run.from
         ? `<path data-outage-lead="${this._esc(metric.key)}" d="M${x(run.from).toFixed(1)} ${y.toFixed(1)} L${sx.toFixed(1)} ${y.toFixed(1)}" stroke="${normalColor}" stroke-opacity=".45" stroke-width="1.8" fill="none" stroke-dasharray="3 5"/>`:'';
       const path=`M${sx.toFixed(1)} ${y.toFixed(1)} L${ex.toFixed(1)} ${y.toFixed(1)}`;
-      const label=this._language()==='de'?'Sensor nicht verfügbar – letzter bekannter Wert':this._language()==='tr'?'Sensör kullanılamıyor – son bilinen değer':'Sensor unavailable – last known value';
+      const label=lbT(this._hass, 'history.sensor_unavailable_last_known_value');
       return `${bridge}<g data-history-outage="${this._esc(metric.key)}"><title>${this._esc(label)}</title>
         <path d="${path}" fill="none" stroke="#ff9500" stroke-opacity=".27" stroke-width="12" stroke-linecap="round"/>
         <path d="${path}" fill="none" stroke="#ff9d13" stroke-width="2.6"${dash} stroke-linecap="round"/></g>`;
@@ -4550,9 +4152,9 @@ class LueftungsberaterHistoryCard extends HTMLElement {
   _cursorDetail(entries, at, t) {
     const decision=this._historicalDecision(at);
     const safeTime=Number.isFinite(at)?at:(Number.isFinite(this._end)?this._end:Date.now());
-    const time=new Date(safeTime).toLocaleString(lbLocale(this._hass),{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
-    const isLive=!this._cursorIdleTimer && Number.isFinite(this._end) && Math.abs(safeTime-this._end)<=1000;
-    const livePrefix=this._language()==='de'?'Jetzt':this._language()==='tr'?'Şimdi':'Now';
+    const time=lbDateTime(this._hass,new Date(safeTime),{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+    const isLive=this._cursor === null && Number.isFinite(this._end) && Math.abs(safeTime-this._end)<=1000;
+    const livePrefix=lbT(this._hass, 'history.now');
     const displayedTime=isLive?`${livePrefix} · ${time}`:time;
     const backendLabel=decision?this._recommendationLabels?.[decision.key]:null;
     // Fresh installations may temporarily lack the history translation WS
@@ -4578,7 +4180,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       return `<span class="reading"><span class="line ${m.key.endsWith('_out')?'outside':''}" style="--metric-color:${this._color(m.key,i)}"></span><span>${this._esc(lbHistoryLabel(this._hass,m.key))}</span><strong>${this._esc(value)}</strong></span>`;
     }).join('');
     return `<div class="status"><strong>${this._esc(displayedTime)}</strong><span class="dot" style="background:${this._statusPaint(decision?.color)}"></span><span class="status-label">${this._esc(label)}</span></div>
-      ${decision&&!decision.color?`<div class="hint">${t('noColor')}</div>`:''}<div class="values">${lines}</div>`;
+      ${decision&&!decision.color?`<div class="hint">${lbEscape(t('noColor'))}</div>`:''}<div class="values">${lines}</div>`;
   }
   async _retryHistoryRecording() {
     if (this._historyRetryBusy || this._historyStoreReadonly ||
@@ -4592,11 +4194,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       this._enableRequested.clear();
       await this._refresh();
     } catch (error) {
-      this._notice = this._language()==='de'
-        ? 'Neuer Reparaturversuch fehlgeschlagen. Home-Assistant-Protokoll prüfen.'
-        : this._language()==='tr'
-          ? 'Yeni onarım denemesi başarısız. Home Assistant günlüğünü kontrol edin.'
-          : 'Manual retry failed. Check the Home Assistant logs.';
+      this._notice = lbT(this._hass, 'history.manual_retry_failed_check_the_home');
       this._render();
     } finally {
       this._historyRetryBusy=false;
@@ -4606,18 +4204,19 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     if (!this.shadowRoot||!this._config) return;
     // Live Recorder refreshes must not close the opened time selector or a
     // finger-driven cursor drag. Apply the newest graph after interaction.
-    if(this._pointerDragging || this.shadowRoot.activeElement?.matches?.('[data-range]')){
+    if(this._pointerDragging || (!this._rangeCommitted && this.shadowRoot.activeElement?.matches?.('[data-range]'))){
       this._deferredRender=true;
       return;
     }
     this._deferredRender=false;
-    const t=s=>this._language()==='tr'?({title:'Geçmiş',roomStatus:'Oda değerlendirmesi',select:'Ölçümler',period:'Dönem',empty:'Yapılandırılmış ölçüm yok',loading:'Geçmiş yükleniyor …',nohistory:'Henüz geçmiş yok',raw:'Ham değerler',decision:'Karar',unknown:'Kayıtlı karar yok',noColor:'Eski kararın rengi kaydedilmemiş',begin:'Kayıt etkinleştirildikten sonra başlar.',units:'Sınırlar asistanın geçerli değerlendirmesinden alınır',selectHelp:'Eğrileri ve renkleri kart düzenleyicisinden seçin.',retention:'30 gün için Home Assistant Recorder saklama ayarı gereklidir.',axisZones:'Kırmızı işaretler yalnızca ilgili ölçüm ölçeğine aittir.',condensedGaps:'Çok sayıda kesinti: çizim için noktalar azaltıldı; boşluklar birleştirilmez.',unsupportedUnits:'Geçmişteki birimi bilinmeyen veya dönüştürülemeyen ölçümler gösterilmedi.'})[s]||s:this._language()==='de'?({title:'Historie',roomStatus:'Raumbewertung',select:'Messwerte',period:'Zeitraum',empty:'Keine Messwerte eingerichtet',loading:'Lade Verlauf …',nohistory:'Noch kein Verlauf für diese Auswahl',raw:'Messwerte',decision:'Entscheidung',unknown:'Keine aufgezeichnete Entscheidung',noColor:'Farbe für ältere Entscheidung nicht aufgezeichnet',begin:'Die Aufzeichnung beginnt ab Aktivierung.',units:'Grenzen aus der aktuellen Assistentenbewertung',selectHelp:'Farbe und Messgrößen im Karteneditor einstellen.',retention:'30 Tage sind nur verfügbar, wenn Home Assistant Recorder sie aufbewahrt.',axisZones:'Rote Markierungen gelten nur für die jeweils zugehörige Messwertskala.',condensedGaps:'Sehr viele Unterbrechungen: Darstellung verdichtet; Messlücken bleiben getrennt.',unsupportedUnits:'Messwerte mit unbekannter oder nicht umrechenbarer historischer Einheit ausgelassen.'})[s]||s:({title:'History',roomStatus:'Room assessment',select:'Measurements',period:'Period',empty:'No configured measurements',loading:'Loading history …',nohistory:'No history yet for this selection',raw:'Recorded values',decision:'Decision',unknown:'No recorded decision',noColor:'Historical color was not recorded',begin:'Recording starts after activation.',units:'Limits from current assistant evaluation',selectHelp:'Choose curves and colors in the card editor.',retention:'30 days require matching Home Assistant Recorder retention settings.',axisZones:'Red markers apply only to their corresponding measurement axes.',condensedGaps:'Many interruptions: plotted points reduced; gaps remain disconnected.',unsupportedUnits:'Readings with unknown or incompatible historical units were omitted.'})[s]||s;
+    this._rangeCommitted=false;
+    const t = key => lbT(this._hass, `history.${key}`);
     const selected=this._selected(); const entries=selected.map(key=>this._metrics.find(m=>m.key===key)).filter(Boolean);
     const n=entries.length;
     const focusFamilies=[...new Set(entries.map(m=>lbHistoryFocusFamily(m.key)))];
     if(this._focusFamily&&!focusFamilies.includes(this._focusFamily))this._focusFamily=null;
-    const focusLabel=this._language()==='de'?'Kurven hervorheben':this._language()==='tr'?'Eğrileri vurgula':'Highlight curves';
-    const focusButtons=`<div class="focus-row" role="group" aria-label="${this._esc(focusLabel)}"><span class="focus-label">${this._esc(focusLabel)}</span><div class="focus-buttons"><button type="button" data-history-focus="" aria-pressed="${!this._focusFamily}">${this._language()==='de'?'Alle':this._language()==='tr'?'Tümü':'All'}</button>${focusFamilies.map(family=>`<button type="button" data-history-focus="${this._esc(family)}" aria-pressed="${this._focusFamily===family}">${this._esc(lbHistoryFocusLabel(this._hass,family))}</button>`).join('')}</div></div>`;
+    const focusLabel=lbT(this._hass, 'history.highlight_curves');
+    const focusButtons=`<div class="focus-row" role="group" aria-label="${this._esc(focusLabel)}"><span class="focus-label">${this._esc(focusLabel)}</span><div class="focus-buttons"><button type="button" data-history-focus="" aria-pressed="${!this._focusFamily}">${lbEscape(lbT(this._hass, 'history.all'))}</button>${focusFamilies.map(family=>`<button type="button" data-history-focus="${this._esc(family)}" aria-pressed="${this._focusFamily===family}">${this._esc(lbHistoryFocusLabel(this._hass,family))}</button>`).join('')}</div></div>`;
     // The chart stays inside the actual card column (no forced 860px width).
     const measured=typeof this.getBoundingClientRect==='function' ? this.getBoundingClientRect().width : 0;
     const width=Math.max(290,Math.floor((measured>100?measured:this._chartWidth||600)-24));
@@ -4702,7 +4301,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     // as the curve/axis, not end ~5 SVG pixels early on CO2-like metrics.
     const upperRedBoundary=isDual?.38:.40;
     const topZone=fullBands&&entries.some(m=>Number.isFinite(m.high))?`<rect x="${plotLeft}" y="${py(0.04)}" width="${plotRight-plotLeft}" height="${py(upperRedBoundary)-py(.04)}" fill="${LB_HISTORY_ALERT_RED}" fill-opacity="0.12"/>`:'';
-    const bottomZone=fullBands&&isDual?`<rect x="${plotLeft}" y="${py(.72)}" width="${plotRight-plotLeft}" height="${py(.95)-py(.72)}" fill="${LB_HISTORY_ALERT_RED}" fill-opacity="0.10"/><text x="${plotLeft+4}" y="${py(.91)}" font-size="10" fill="${LB_HISTORY_ALERT_RED}" opacity=".9">${this._language()==='de'?'Zu niedrig (nur zweiseitige Werte)':'Too low (two-sided values only)'}</text>`:'';
+    const bottomZone=fullBands&&isDual?`<rect x="${plotLeft}" y="${py(.72)}" width="${plotRight-plotLeft}" height="${py(.95)-py(.72)}" fill="${LB_HISTORY_ALERT_RED}" fill-opacity="0.10"/><text x="${plotLeft+4}" y="${py(.91)}" font-size="10" fill="${LB_HISTORY_ALERT_RED}" opacity=".9">${lbEscape(lbT(this._hass, 'history.too_low_two_sided_values_only'))}</text>`:'';
     this._outageCondensed=false;
     const lines=metricAxes.map(({m,i,axis,visible})=>{
       // Never connect two real outages, and show isolated Recorder values as
@@ -4777,7 +4376,8 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     const statusLane=`<g data-room-status-row><text x="${plotLeft}" y="18" font-size="12" font-weight="600" fill="currentColor">${this._esc(t('roomStatus'))}</text>
       <line x1="${plotLeft}" y1="50" x2="${plotRight}" y2="50" stroke="var(--divider-color,#666)" stroke-opacity=".7"/></g>`;
     const emptyPlot=n&&!hasSamples?`<text x="${(plotLeft+plotRight)/2}" y="${py(.56)}" text-anchor="middle" font-size="13" fill="currentColor" opacity=".8">${this._esc(t(this._loading?'loading':'nohistory'))}</text>`:'';
-    const detailMarkup=this._cursorDetail(entries,at,t);
+    const showDetails = this._cursor !== null || this._isExpanded();
+    const detailMarkup = showDetails ? this._cursorDetail(entries,at,t) : "";
     this.shadowRoot.innerHTML=`<style>
       ha-card{display:block;padding:16px;color:var(--primary-text-color);}
       h3{margin:0 0 8px;font-size:18px} .hint{color:var(--secondary-text-color);font-size:12px;line-height:1.5}
@@ -4785,30 +4385,26 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       select{background:var(--card-background-color);color:inherit;border:1px solid var(--divider-color);padding:7px;border-radius:8px;font-size:14px}
       .chart-scroll{overflow:hidden;max-width:100%} svg{width:100%;max-width:100%;height:auto;touch-action:pan-y;user-select:none;cursor:crosshair;display:block}
       .line{height:3px;width:16px;display:inline-block;border-radius:3px;flex-shrink:0;background:var(--metric-color)} .line.outside{height:0;border-top:3px dashed var(--metric-color);background:transparent}
-      .detail{background:var(--secondary-background-color,var(--ha-card-background));border-radius:9px;padding:10px;margin-top:8px}
+      .detail-toggle{display:flex;align-items:center;gap:6px;border:0;padding:8px 0;background:transparent;color:var(--secondary-text-color);font:inherit;cursor:pointer}.detail[hidden]{display:none}.detail{background:var(--secondary-background-color,var(--ha-card-background));border-radius:9px;padding:10px;margin-top:8px}
       .focus-row{margin:8px 0 6px;display:grid;gap:6px}.focus-label{font-size:12px;color:var(--secondary-text-color)}.focus-buttons{display:flex;gap:5px;flex-wrap:wrap}.focus-buttons button{font:inherit;font-size:12px;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color,#666);border-radius:999px;padding:6px 12px;min-height:32px;cursor:pointer}.focus-buttons button[aria-pressed=true]{background:var(--secondary-background-color,#404348);border-color:var(--primary-color,#888);font-weight:600}
       .status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}.dot{width:9px;height:9px;border-radius:9px;display:inline-block}
       .values{display:flex;gap:6px 16px;flex-wrap:wrap;margin-top:7px}.reading{display:flex;align-items:center;gap:6px;font-size:14px}
       .reading strong{font-variant-numeric:tabular-nums} .status-label{font-weight:600}
       .key{font-size:12px;color:var(--secondary-text-color)}
       @media(max-width:520px){ha-card{padding:12px} h3{font-size:16px}.reading{width:100%;justify-content:space-between}.reading strong{margin-left:auto} }
-    </style><ha-card><div class="controls"><h3>${t('title')} · ${this._esc(this._source()?.attributes?.room_name||this._roomName||this._config?.entity||'')}</h3><span class="key" data-range-loading role="status" aria-live="polite"></span><label class="key">${t('period')} · ${this._language()==='de'?'temporär':this._language()==='tr'?'geçici':'temporary'} <select data-range>${[6,24,24*7,24*30].map(h=>`<option value="${h}" ${Number(this._config.hours)===h?'selected':''}>${h<24?h+'h':h===24?'24h':h===168?'7d':'30d'}</option>`).join('')}</select></label></div>
-    ${n?`${focusButtons}<div class="chart-scroll"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${t('title')}" data-chart>
-      ${statusLane}${strips}${topZone}${bottomZone}${guides}${instrumentLanes}${axes}${lines}${axisTicks}${instrumentMarkers}${emptyPlot}<line x1="${cursorX}" x2="${cursorX}" y1="24" y2="${bottom}" stroke="var(--primary-text-color)" stroke-dasharray="3 3" stroke-width="1.4" data-cursor-line/>
+    </style><ha-card><div class="controls"><h3>${lbEscape(t('title'))} · ${this._esc(this._source()?.attributes?.room_name||this._roomName||this._config?.entity||'')}</h3><span class="key" data-range-loading role="status" aria-live="polite"></span><label class="key">${lbEscape(t('period'))} · ${lbEscape(lbT(this._hass, 'history.temporary'))} <select data-range>${[6,24,24*7,24*30].map(h=>`<option value="${h}" ${Number(this._config.hours)===h?'selected':''}>${lbEscape(lbT(this._hass, h <= 24 ? 'history.hours_short' : 'history.days_short', {count:h <= 24 ? h : h / 24}))}</option>`).join('')}</select></label></div>
+    ${n?`${focusButtons}<div class="chart-scroll"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${lbEscape(t('title'))}" data-chart>
+      ${statusLane}${strips}${topZone}${bottomZone}${guides}${instrumentLanes}${axes}${lines}${axisTicks}${instrumentMarkers}${emptyPlot}<line x1="${cursorX}" x2="${cursorX}" y1="24" y2="${bottom}" stroke="var(--primary-text-color)" stroke-dasharray="3 3" stroke-width="1.4" visibility="${this._cursor === null ? 'hidden' : 'visible'}" data-cursor-line/>
       <rect x="${plotLeft}" y="0" width="${plotRight-plotLeft}" height="${height}" fill="transparent" data-hit/>
       <text x="${plotLeft}" y="${height-11}" font-size="11" fill="currentColor" opacity=".7">${this._esc(this._historyAxisLabel(this._start??Date.now(),this._end??Date.now(),this._config.hours))}</text>
       <text x="${plotRight}" y="${height-11}" font-size="11" fill="currentColor" text-anchor="end" opacity=".7">${this._esc(this._historyAxisLabel(this._end??Date.now(),this._start??Date.now(),this._config.hours))}</text>
-      </svg></div>${condensed?`<p class="hint" data-condensed-gaps>${t('condensedGaps')}</p>`:''}${this._outageCondensed?`<p class="hint" data-condensed-outages>${this._esc(this._language()==='de'?'Viele kurze Sensorausfälle wurden entsprechend der Bildschirmauflösung zusammengefasst.':this._language()==='tr'?'Kısa sensör kesintileri ekran çözünürlüğüne göre özetlendi.':'Numerous short sensor outages were condensed to the screen resolution.')}</p>`:''}${this._historyInvalidUnits?`<p class="hint" data-unsupported-units>${t('unsupportedUnits')}</p>`:''}`:`<p class="hint">${t('empty')}</p>`}
-      <div class="detail" data-cursor-detail>${detailMarkup}</div>
-      <p class="hint">${this._esc(this._notice||t('units'))}${Number(this._config.hours)===720?' · '+t('retention'):''}</p>
-      ${this._recorderExcluded?.length ? `<p class="hint" data-recorder-excluded>${this._esc(this._language()==='de'
-        ? 'Recorder-Filter schließt folgende Historien-Hilfssensoren aus: '
-        : this._language()==='tr'?'Recorder filtresi şu geçmiş sensörlerini hariç tutuyor: '
-        : 'Recorder filters exclude these history helpers: ')}${this._esc(this._recorderExcluded.join(', '))}. ${this._esc(this._language()==='de'
-        ? 'Bitte Recorder include/exclude in configuration.yaml prüfen. Ohne Freigabe entstehen keine neuen Verlaufspunkte.'
-        : this._language()==='tr'?'Recorder include/exclude yapılandırmasını kontrol edin.':'Check Recorder include/exclude configuration; no new history is recorded until allowed.')}</p>`:''}
+      </svg></div>${condensed?`<p class="hint" data-condensed-gaps>${lbEscape(t('condensedGaps'))}</p>`:''}${this._outageCondensed?`<p class="hint" data-condensed-outages>${this._esc(lbT(this._hass, 'history.numerous_short_sensor_outages_were_condensed'))}</p>`:''}${this._historyInvalidUnits?`<p class="hint" data-unsupported-units>${lbEscape(t('unsupportedUnits'))}</p>`:''}`:`<p class="hint">${lbEscape(t('empty'))}</p>`}
+      <button type="button" class="detail-toggle" data-details-toggle aria-expanded="${showDetails}" aria-controls="lb-readings"><ha-icon icon="mdi:chevron-${showDetails?'up':'down'}"></ha-icon>${this._esc(t('details'))}</button>
+      <div class="detail" id="lb-readings" data-cursor-detail ${showDetails?'':'hidden'}>${detailMarkup}</div>
+      <p class="hint">${this._esc(this._notice||t('units'))}${Number(this._config.hours)===720?' · '+lbEscape(t('retention')):''}</p>
+      ${this._recorderExcluded?.length ? `<p class="hint" data-recorder-excluded>${this._esc(lbT(this._hass, 'history.recorder_excluded'))}${this._esc(this._recorderExcluded.join(', '))}. ${this._esc(lbT(this._hass, 'history.recorder_help'))}</p>`:''}
       ${this._failedHistoryMetrics?.length && !this._historyStoreReadonly && this._hass?.user?.is_admin===true
-        ? `<button type="button" data-history-retry ${this._historyRetryBusy?'disabled':''}>${this._language()==='de'?'Aufzeichnung erneut versuchen':this._language()==='tr'?'Kaydı yeniden dene':'Retry history recording'}</button>` : ''}
+        ? `<button type="button" data-history-retry ${this._historyRetryBusy?'disabled':''}>${lbEscape(lbT(this._hass, 'history.retry_history_recording'))}</button>` : ''}
       </ha-card>`;
     this.shadowRoot.querySelector('[data-history-retry]')?.addEventListener('click',()=>this._retryHistoryRecording());
     this.shadowRoot.querySelectorAll('[data-history-focus]').forEach(button=>button.addEventListener('click',()=>{
@@ -4823,31 +4419,49 @@ class LueftungsberaterHistoryCard extends HTMLElement {
         curve.setAttribute('opacity',String(this._focusFamily && lbHistoryFocusFamily(key)!==this._focusFamily ? .12 : 1));
       }
     }));
+    const toggle = this.shadowRoot.querySelector('[data-details-toggle]');
+    toggle?.addEventListener('click', () => {
+      const expanded = this._cursor !== null || this._isExpanded();
+      if (expanded) this._returnLive();
+      this._setExpanded(!expanded);
+    });
     const hit=this.shadowRoot.querySelector('[data-hit]');
-    const updateAt=(clientX,rect)=>{
-      if(!Number.isFinite(this._start)||!Number.isFinite(this._end) ||
-          !Number.isFinite(clientX)||!Number.isFinite(rect?.width))return;
-      const frac=Math.max(0,Math.min(1,(clientX-rect.left)/Math.max(1,rect.width)));
-      this._selectCursor(this._start+frac*(this._end-this._start));
+    this._updateCursorReadout = () => {
+      const selectionTime = this._cursor ?? this._end ?? Date.now();
       // Move cursor and refresh only the small readout, not thousands of SVG
       // paths or the cached status strip on every pointer movement.
       const cursor=this.shadowRoot.querySelector('[data-cursor-line]');
       if(cursor){
-        const x=plotLeft+frac*(plotRight-plotLeft);
-        cursor.setAttribute('x1',x);cursor.setAttribute('x2',x);
+        const cursorPosition=x(selectionTime);
+        cursor.setAttribute('visibility',this._cursor === null ? 'hidden' : 'visible');
+        cursor.setAttribute('x1',cursorPosition);cursor.setAttribute('x2',cursorPosition);
       }
       for(const marker of this.shadowRoot.querySelectorAll('[data-axis-marker]')){
         const key=marker.getAttribute('data-axis-marker');
         const metric=instrumentMetrics.find(item=>item.key===key);
         if(!metric)continue;
-        const point=this._atOrBefore(this._series.get(key)||[],this._cursor);
+        const point=this._atOrBefore(this._series.get(key)||[],selectionTime);
         const axis=groupAxes.get(lbHistoryAxisGroup(key,metric.unit));
         if(!point||!Number.isFinite(point.v)||!axis){marker.setAttribute('visibility','hidden');continue;}
         marker.setAttribute('cy',py(axis.y(point.v)));
         marker.removeAttribute('visibility');
       }
       const detail=this.shadowRoot.querySelector('[data-cursor-detail]');
-      if(detail)detail.innerHTML=this._cursorDetail(entries,this._cursor,t);
+      const visible = this._cursor !== null || this._isExpanded();
+      if (detail) {
+        detail.hidden = !visible;
+        if (visible) detail.innerHTML=this._cursorDetail(entries,selectionTime,t);
+      }
+      toggle?.setAttribute('aria-expanded',String(visible));
+      toggle?.querySelector('ha-icon')?.setAttribute('icon',visible?'mdi:chevron-up':'mdi:chevron-down');
+    };
+    const updateAt=(clientX,rect)=>{
+      if(!Number.isFinite(this._start)||!Number.isFinite(this._end) ||
+          !Number.isFinite(clientX)||!Number.isFinite(rect?.width))return;
+      const frac=Math.max(0,Math.min(1,(clientX-rect.left)/Math.max(1,rect.width)));
+      const timestamp=rect.left+rect.width-clientX <= 1 ? this._end : this._start+frac*(this._end-this._start);
+      this._selectCursor(timestamp);
+      if (this._cursor !== null) this._updateCursorReadout();
     };
     hit?.addEventListener('pointerdown',e=>{
       if(!Number.isFinite(this._start)||!Number.isFinite(this._end))return;
@@ -4857,9 +4471,15 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     });
     hit?.addEventListener('pointermove',e=>{
       if(!Number.isFinite(this._start)||!Number.isFinite(this._end))return;
-      if(this._pointerDragging || (e.pointerType==='mouse'&&e.buttons===0))
-        updateAt(e.clientX,hit.getBoundingClientRect());
+      if (!this._pointerDragging && !(e.pointerType==='mouse' && e.buttons===0)) return;
+      this._pointerX = e.clientX;
+      if (typeof requestAnimationFrame !== 'function') { updateAt(e.clientX,hit.getBoundingClientRect()); return; }
+      if (this._pointerFrame == null) this._pointerFrame = requestAnimationFrame(() => {
+        this._pointerFrame = null;
+        if (hit.isConnected) updateAt(this._pointerX,hit.getBoundingClientRect());
+      });
     });
+    hit?.addEventListener('click',e=>updateAt(e.clientX,hit.getBoundingClientRect()));
     const release=e=>{
       this._pointerDragging=false;
       // The idle period starts after the finger/mouse has been released, too.
@@ -4870,19 +4490,19 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     hit?.addEventListener('pointerup',release);
     hit?.addEventListener('pointercancel',release);
     this.shadowRoot.querySelector('[data-range]')?.addEventListener('change',e=>{
+      this._rangeCommitted=true;
       this._config={...this._config,hours:Number(e.target.value)};
       this._configRevision++; // discard obsolete pending requests for the old range
       const loadingLabel=this.shadowRoot.querySelector('[data-range-loading]');
-      if(loadingLabel)loadingLabel.textContent=this._language()==='de'?'Lade Zeitraum …':
-        this._language()==='tr'?'Dönem yükleniyor …':'Loading period …';
+      if(loadingLabel)loadingLabel.textContent=lbT(this._hass, 'history.loading_period');
       this._emptyHistoryRetryCount=0;
-      clearTimeout(this._cursorIdleTimer);this._cursorIdleTimer=null;
-      this._cursor=null;
+      this._returnLive();
       this._notice=null;
       // Preserve the native select while a request is pending; avoid replacing
       // its DOM with stale SVG/data from the previous range mid-interaction.
       this._refresh();
     });
+    for (const event of ['pointerdown','keydown']) this.shadowRoot.querySelector('[data-range]')?.addEventListener(event,()=>{this._rangeCommitted=false;});
     this.shadowRoot.querySelector('[data-range]')?.addEventListener('blur',()=>{
       if(this._deferredRender){this._deferredRender=false;this._render();}
     });
@@ -4893,7 +4513,7 @@ if(!customElements.get('lueftungsberater-history-card')){
 }
 window.customCards=window.customCards||[];
 if(!window.customCards.some(c=>c.type==='lueftungsberater-history-card')){
-  window.customCards.push({type:'lueftungsberater-history-card',name:'Lüftungsassistent – Historie',description:'Messverläufe, dynamische Grenzbereiche und aufgezeichnete Entscheidungen.',preview:true});
+  window.customCards.push({type:'lueftungsberater-history-card',get name(){return lbPicker("picker.history.name")},get description(){return lbPicker("picker.history.description")},preview:true});
 }
 
 class LueftungsberaterHistoryCardEditor extends HTMLElement {
@@ -4907,10 +4527,11 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
     if(oldSignature!==JSON.stringify(next))this._render();
   }
   set hass(h){
+    lbWatchLanguage(this, h);
     this._hass=h;this._loadRooms();
     // Only configured-source/availability changes need a new editor render.
     // Repeated sensor measurement updates do not destroy an open color picker.
-    const signature=this._metricsSignature(this._config?.entity||'');
+    const signature=lbProfileSignature(h) + ":" + this._metricsSignature(this._config?.entity||'');
     const changed=signature!==this._editorStateSignature;
     this._editorStateSignature=signature;
     if(changed || !this.shadowRoot?.querySelector?.('[data-entity]'))this._render();
@@ -5030,7 +4651,7 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
       this._changed({entity:selected});this._render();return;
     }
     const attrs=this._hass.states?.[selected]?.attributes||{};
-    const known=[['co2_in','CO₂ innen'],['co2_out','CO₂ außen'],['temp_in','Temperatur innen'],['temp_out','Temperatur außen'],['humidity_in','Luftfeuchte innen'],['humidity_out','Luftfeuchte außen'],['pm25_in','PM2,5 innen'],['pm25_out','PM2,5 außen'],['pm10_in','PM10 innen'],['pm10_out','PM10 außen'],['no2_in','NO₂ innen'],['no2_out','NO₂ außen'],['o3_out','Ozon außen'],['voc_in','TVOC innen'],['voc_out','TVOC außen'],['hcho_in','Formaldehyd innen'],['target_temp','Solltemperatur'],['surface_temp','Oberflächentemperatur'],['surface_humidity','Oberflächenfeuchte'],['absolute_delta','Feuchtedifferenz'],['absolute_in','Absolute Feuchte innen'],['absolute_out','Absolute Feuchte außen'],['wind_out','Wind außen'],['gust_out','Böen außen']];
+    const known=LB_HISTORY_METRICS.map(key=>[key,lbHistoryLabel(this._hass,key)]);
     const signature=this._metricsSignature(selected);
     this._loadAvailableMetrics(selected,signature);
     const fallbackActive=known.filter(([key])=>{
@@ -5052,15 +4673,10 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
       ? known.filter(([key])=>this._availableMetrics.some(metric=>metric.key===key))
       : fallbackActive;
     const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const lang=lbLanguage(this._hass);
     const chosen=Array.isArray(this._config.metrics)?this._config.metrics:[];
     const defaultCurveColor=key=>lbHistoryDefaultColor(key);
-    const strings={
-      de:['Raum','Ansicht','Innenraum','Lüftung','Kurven und Farben','Nur eingerichtete Werte. Grenzwerte kommen live aus der Integration. Fehlende Aufzeichnungen werden bei erstmaliger Nutzung aktiviert.','Instanz','(aktuell nicht verfügbar)','Noch keine registrierte Raumentität'],
-      en:['Room','View','Indoor air','Ventilation','Curves and colors','Only configured measurements. Live thresholds come from the integration. Missing histories start when first used.','Instance','(currently unavailable)','No registered room entity yet'],
-      tr:['Oda','Görünüm','İç hava','Havalandırma','Eğriler ve renkler','Yalnızca yapılandırılmış ölçümler. Sınırlar entegrasyondan alınır. Eksik geçmiş kayıtları ilk kullanımda başlatılır.','Kurulum','(şu anda kullanılamıyor)','Henüz kayıtlı oda varlığı yok'],
-    }[lang]||[];
-    this.shadowRoot.innerHTML=`<style>.editor{display:grid;gap:11px;padding:8px 2px} label{display:flex;align-items:center;gap:9px;font-size:14px;min-height:40px}select{width:100%;background:var(--card-background-color);color:var(--primary-text-color);padding:10px;border:1px solid var(--divider-color);border-radius:8px}input[type=checkbox]{width:18px;height:18px;flex-shrink:0}input[type=color]{width:38px;height:32px;border:0;padding:0;background:none} .metric{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--divider-color)}.info{font-size:12px;color:var(--secondary-text-color)}</style><div class="editor"><label>${strings[6]}<select data-instance>${instances.map(([id,name])=>`<option value="${esc(id)}" ${id===instance?'selected':''}>${esc(name)}</option>`).join('')}</select></label><label>${strings[0]}<select data-entity>${instanceRooms.map(room=>`<option value="${esc(room.entity_id)}" ${!room.entity_id?'disabled':''} ${room.entity_id&&room.entity_id===selected?'selected':''}>${esc(room.room_name)}${room.available?'':` ${strings[7]}`}${room.entity_id?'':` · ${strings[8]}`}</option>`).join('')}</select></label><label>${lang==='de'?'Standard-Zeitraum':lang==='tr'?'Varsayılan dönem':'Default period'}<select data-default-range>${[6,24,168,720].map(h=>`<option value="${h}" ${Number(this._config.hours||24)===h?'selected':''}>${h===6?'6h':h===24?'24h':h===168?'7d':'30d'}</option>`).join('')}</select></label><strong>${strings[4]}</strong>${active.map(([key,label],index)=>`<div class="metric"><label><input type="checkbox" data-metric="${key}" ${(this._config.metrics||[]).includes(key)?'checked':''}/>${esc(lbHistoryLabel(this._hass,key))}</label><input type="color" aria-label="${esc(lbHistoryLabel(this._hass,key))}" data-color="${key}" value="${/^#[a-f0-9]{6}$/i.test(this._config.colors?.[key]||'')?this._config.colors[key]:defaultCurveColor(key,index)}"/></div>`).join('')}<p class="info">${strings[5]}</p></div>`;
+    const label = key => lbT(this._hass, `history.editor.${key}`);
+    this.shadowRoot.innerHTML=`<style>.editor{display:grid;gap:11px;padding:8px 2px} label{display:flex;align-items:center;gap:9px;font-size:14px;min-height:40px}select{width:100%;background:var(--card-background-color);color:var(--primary-text-color);padding:10px;border:1px solid var(--divider-color);border-radius:8px}input[type=checkbox]{width:18px;height:18px;flex-shrink:0}input[type=color]{width:38px;height:32px;border:0;padding:0;background:none} .metric{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--divider-color)}.info{font-size:12px;color:var(--secondary-text-color)}</style><div class="editor"><label>${lbEscape(label('instance'))}<select data-instance>${instances.map(([id,name])=>`<option value="${esc(id)}" ${id===instance?'selected':''}>${esc(name)}</option>`).join('')}</select></label><label>${lbEscape(label('room'))}<select data-entity>${instanceRooms.map(room=>`<option value="${esc(room.entity_id)}" ${!room.entity_id?'disabled':''} ${room.entity_id&&room.entity_id===selected?'selected':''}>${esc(room.room_name)}${room.available?'':` ${lbEscape(label('unavailable'))}`}${room.entity_id?'':` · ${lbEscape(label('unregistered'))}`}</option>`).join('')}</select></label><label>${lbEscape(lbT(this._hass, 'history.default_period'))}<select data-default-range>${[6,24,168,720].map(h=>`<option value="${h}" ${Number(this._config.hours||24)===h?'selected':''}>${lbEscape(lbT(this._hass, h <= 24 ? 'history.hours_short' : 'history.days_short', {count:h <= 24 ? h : h / 24}))}</option>`).join('')}</select></label><strong>${lbEscape(label('curves'))}</strong>${active.map(([key,label],index)=>`<div class="metric"><label><input type="checkbox" data-metric="${key}" ${(this._config.metrics||[]).includes(key)?'checked':''}/>${esc(lbHistoryLabel(this._hass,key))}</label><input type="color" aria-label="${esc(lbHistoryLabel(this._hass,key))}" data-color="${key}" value="${/^#[a-f0-9]{6}$/i.test(this._config.colors?.[key]||'')?this._config.colors[key]:defaultCurveColor(key,index)}"/></div>`).join('')}<p class="info">${lbEscape(label('help'))}</p></div>`;
     this.shadowRoot.querySelector('[data-instance]')?.addEventListener('change',e=>{
       this._editorInstance=e.target.value;
       const first=advisors.find(a=>a.instance_id===this._editorInstance&&a.entity_id);

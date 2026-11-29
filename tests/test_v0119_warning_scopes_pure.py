@@ -1,6 +1,6 @@
 """Scoped source conflicts and geographic/temporal gust applicability, without HA."""
 from datetime import datetime, timedelta, timezone
-import importlib.util
+from integration_modules import pure_module
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,9 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("lb_scoped_warning_policy", ROOT / "custom_components/lueftungsberater/warning_policy.py")
-policy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(policy)
+policy = pure_module("warning_policy")
 NOW = datetime(2026, 10, 24, 12, 30, tzinfo=timezone.utc)
 
 

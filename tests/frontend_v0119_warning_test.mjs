@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync('custom_components/lueftungsberater/frontend/lueftungsberater-card.js', 'utf8');
+import { source } from "./card_source.mjs";
 class Element {
   attachShadow() {
     this.shadowRoot = {innerHTML: '', querySelector() {return null;}, querySelectorAll() {return [];}};
@@ -29,7 +28,7 @@ const official = {
 function render(attributes, {expanded = false, language = 'de', stale = false} = {}) {
   const card = new context.Card();
   card.setConfig({entity: 'sensor.test', force_expanded: expanded, remote_stale: stale});
-  card.hass = {language, config: {time_zone: 'Europe/Berlin', unit_system: {temperature: '°C'}},
+  card.hass = {language, locale: {language, time_format: '24'}, config: {time_zone: 'Europe/Berlin', unit_system: {temperature: '°C'}},
     states: {'sensor.test': {state: 'wait', attributes: {
       status: 'yellow', room_name: 'Wohnung', temperature_inside: 22, temperature_outside: 11,
       humidity_inside: 59, humidity_outside: 82, ...attributes,
@@ -59,6 +58,25 @@ assert.match(html, /&lt;img/);
 assert.doesNotMatch(html, /<img|Invalid Date|undefined|\[object Object\]/);
 assert.doesNotMatch(render({warning_notices: [{...official, relevant: false}]}), /Schwere Sturmböen/);
 assert.doesNotMatch(render({warning_notices: [official], ...cancelled}, {expanded: true}), /Entwarnung-Test/);
+// A purely informational warning must not hide a separate valid cancellation.
+const information = {id:'info.1', provider:'nina_auto_mowas', relevant:false,
+  hard_lock:false, safety_impact:'information', headline:'Information-Test'};
+for (const language of ['de','en','tr']) {
+  const both = render({warning_notices:[information], ...cancelled}, {expanded:true, language});
+  assert.match(both, /Information-Test/);
+  assert.match(both, /Entwarnung-Test/);
+  assert.doesNotMatch(render({warning_notices:[information], ...cancelled}, {language}), /Entwarnung-Test/);
+  for (const impact of ['active','upcoming','relevant','uncertain',undefined]) {
+    assert.doesNotMatch(render({warning_notices:[information,{...official, hard_lock:false,
+      safety_impact:impact}], ...cancelled}, {expanded:true,language}), /Entwarnung-Test/);
+  }
+  assert.doesNotMatch(render({warning_notices:[information], ...cancelled, safety_lock:true}, {expanded:true,language}), /Entwarnung-Test/);
+  const duplicate = render({warning_notices:[information], warning_notice_kind:'info',warning_notice_text:'Information-Test'}, {expanded:true,language});
+  assert.equal(duplicate.split('Information-Test').length-1,1);
+  const hidden = {...information, safety_impact:undefined};
+  assert.match(render({warning_notices:[official, hidden],warning_notice_kind:'info',warning_notice_text:'Information-Test'}, {language}), /Information-Test/);
+  assert.doesNotMatch(render({warning_notices:[information],...cancelled},{expanded:true,language,stale:true}), /Information-Test|Entwarnung-Test/);
+}
 const exclusive = render({warning_notices: [{...official, hard_lock: false, level: 'strong',
   gust_min_kmh: 89.99999999999, gust_max_kmh: 89.99999999999, gust_original_text: '<90 [km/h]'}]});
 assert.match(exclusive, /&lt;90 km\/h/);

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
-const source=fs.readFileSync('custom_components/lueftungsberater/frontend/lueftungsberater-card.js','utf8');
+import { source } from "./card_source.mjs";
 class HTMLElementStub {
   attachShadow(){this.shadowRoot={innerHTML:'',querySelector(){return null},querySelectorAll(){return []}};return this.shadowRoot;}
   dispatchEvent() {return true;}
@@ -227,7 +226,7 @@ console.log('PASS v0.11.5: editor controls persist through HA state reports');
   follow._start=follow._end-86400000;
   follow._cursor=follow._end;
   await follow._refresh();
-  assert.equal(follow._cursor,follow._end,'live cursor follows the moving right edge');
+  assert.equal(follow._cursor,null,'live follows the right edge without a pinned cursor');
   const frozen=follow._end-3600000;
   follow._cursor=frozen;
   await follow._refresh();

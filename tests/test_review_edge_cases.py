@@ -98,7 +98,7 @@ POSITIVE = {
 }
 
 
-async def localize(hass, args, language="de", key="night_now"):
+async def localize(hass, args, language="de", key="night_now", **profile):
     connection = SimpleNamespace(
         send_result=Mock(), send_error=Mock(), async_handle_exception=Mock()
     )
@@ -115,6 +115,7 @@ async def localize(hass, args, language="de", key="night_now"):
             "duration_key": "not_needed",
             "night_ventilation_key": key,
             "night_ventilation_args": args,
+            **profile,
         },
     )
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -256,6 +257,28 @@ async def test_failed_async_zone_lookup_never_falls_back_to_receiver(hass, failu
         assert "Nicht über Nacht offen lassen" in await localize(hass, args)
 
 
+@pytest.mark.parametrize("display_zone, expected", [
+    ("Europe/Berlin", "06:00"), ("America/New_York", "00:00"),
+    ("Asia/Kathmandu", "09:45"), ("invalid/zone", "06:00"),
+])
+async def test_profile_zone_changes_night_display_not_source_semantics(hass, display_zone, expected):
+    from test_timezone_async import no_timezone_file_reads_on_loop
+
+    args = night_args_with_requested_end({
+        "start_time": "2026-10-19T22:00:00+02:00",
+        "end_time": "2026-10-20T06:00:00+02:00",
+        "requested_night_end": "06:00", "local_timezone": "Europe/Berlin",
+    }, zone=ZoneInfo("Europe/Berlin"))
+    original = dict(args)
+    with no_timezone_file_reads_on_loop():
+        text = await localize(hass, args, display_time_zone=display_zone,
+                              group_separator=".", decimal_separator=",", time_format="24")
+    assert "Längeres Nachtlüften" in text and expected in text
+    assert args == original
+    short = {**args, "end_time": "2026-10-20T04:00:00+02:00"}
+    assert "Nicht über Nacht offen lassen" in await localize(hass, short, display_time_zone=display_zone)
+
+
 async def test_actual_websocket_response_handles_remote_source_zone(
     hass, hass_ws_client
 ):
@@ -270,6 +293,9 @@ async def test_actual_websocket_response_handles_remote_source_zone(
             "type": "lueftungsberater/localize",
             "language": "de",
             "temperature_unit": "°C",
+            "display_time_zone": "America/New_York",
+            "time_format": "24",
+            "decimal_separator": ",",
             "recommendation_key": "room_good",
             "reason_key": "room_perspective",
             "duration_key": "not_needed",
@@ -285,6 +311,7 @@ async def test_actual_websocket_response_handles_remote_source_zone(
     response = await client.receive_json()
     assert response["id"] == 1 and response["success"] is True
     assert "Längeres Nachtlüften" in response["result"]["night"]
+    assert "00:00" in response["result"]["night"]
 
 
 @pytest.mark.parametrize(

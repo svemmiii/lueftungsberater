@@ -7,7 +7,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
+from .language_packs import async_prepare_language, message
 from .const import (
     CONF_NOTIFY_TARGET,
     CONF_NOTIFY_TRIGGERS,
@@ -63,53 +65,49 @@ def _transition_trigger(
 
 
 def _message(language: str | None, room: str, trigger: str) -> tuple[str, str]:
-    lang = (language or "en").lower()
-    if lang.startswith("de"):
-        lang = "de"
-    elif lang.startswith("tr"):
-        lang = "tr"
-    else:
-        lang = "en"
+    return (message(language, "notify_title", room=room),
+            message(language, f"notify_{trigger}", room=room))
 
-    titles = {
-        "de": f"Lüftungsassistent · {room}",
-        "en": f"Fresh Air Assistant · {room}",
-        "tr": f"Fresh Air Assistant · {room}",
-    }
-    messages = {
-        "de": {
-            NOTIFY_TRIGGER_AIRING_RECOMMENDED: f"In {room} ist Lüften jetzt wieder sinnvoll.",
-            NOTIFY_TRIGGER_AIRING_FINISHED: f"{room}: Genug gelüftet. Du kannst die Fenster schließen.",
-            NOTIFY_TRIGGER_AIR_DANGER: f"In {room} ist noch ein Fenster oder eine Tür offen, obwohl die Außenluft stark belastet ist oder eine ernste Warnung gilt. Bitte schließe es bei einer Schutzwarnung sofort; bei hoher Luftbelastung prüfe die aktuelle Empfehlung.",
-            NOTIFY_TRIGGER_AIR_CAUTION: f"{room}: Fenster oder Tür offen, obwohl ein Luftqualitätshinweis gilt. Bitte prüfen.",
-            NOTIFY_TRIGGER_WEATHER_DANGER: f"In {room} ist noch ein Fenster oder eine Tür offen, obwohl eine ernste Wetterwarnung gilt. Bitte prüfen und bei Bedarf schließen.",
-            NOTIFY_TRIGGER_WEATHER_CAUTION: f"{room}: Fenster oder Tür offen, obwohl ein Wetterhinweis gilt. Bitte prüfen.",
-            NOTIFY_TRIGGER_OFFICIAL_WARNING_CLOSED: f"Für {room} ist eine offizielle Schutzanweisung aktiv. Die überwachten Fenster und Türen sind aktuell geschlossen – bitte geschlossen halten und die amtlichen Hinweise beachten.",
-            NOTIFY_TRIGGER_ALL_CLEAR: f"{room}: Entwarnung. Die Schutzsperre ist aufgehoben. Aktuelle Bedingungen gelten wieder.",
-        },
-        "en": {
-            NOTIFY_TRIGGER_AIRING_RECOMMENDED: f"Ventilating {room} is worthwhile again now.",
-            NOTIFY_TRIGGER_AIRING_FINISHED: f"{room}: Airing is done. You can close the windows.",
-            NOTIFY_TRIGGER_AIR_DANGER: f"A window or door in {room} is still open while outdoor air is heavily polluted or a serious warning is active. Please close it immediately for a protection warning and check the current advice when pollution is high.",
-            NOTIFY_TRIGGER_AIR_CAUTION: f"{room}: A window or door is open during an air-quality advisory. Please check.",
-            NOTIFY_TRIGGER_WEATHER_DANGER: f"A window or door in {room} is still open while a severe-weather warning is active. Please check it and close it if needed.",
-            NOTIFY_TRIGGER_WEATHER_CAUTION: f"{room}: A window or door is open during a weather advisory. Please check.",
-            NOTIFY_TRIGGER_OFFICIAL_WARNING_CLOSED: f"An official protection instruction is active for {room}. The monitored windows and doors are currently closed – keep them closed and follow the official advice.",
-            NOTIFY_TRIGGER_ALL_CLEAR: f"{room}: All clear. The protection lock is lifted. Normal advice has resumed.",
-        },
-        "tr": {
-            NOTIFY_TRIGGER_AIRING_RECOMMENDED: f"{room} odasını havalandırmak yeniden uygun hâle geldi.",
-            NOTIFY_TRIGGER_AIRING_FINISHED: f"{room}: Havalandırma tamamlandı. Pencereleri kapatabilirsin.",
-            NOTIFY_TRIGGER_AIR_DANGER: f"{room} odasında bir pencere veya kapı hâlâ açıkken dış hava ciddi şekilde kirli ya da önemli bir uyarı aktif. Lütfen kapat; koruyucu bir uyarı varsa bunu hemen yap, hava kirliliği yüksekse güncel öneriyi kontrol et.",
-            NOTIFY_TRIGGER_AIR_CAUTION: f"{room}: Dış hava uyarısı varken pencere veya kapı açık. Lütfen kontrol et.",
-            NOTIFY_TRIGGER_WEATHER_DANGER: f"{room} odasında bir pencere veya kapı hâlâ açıkken ciddi hava koşulları aktif. Lütfen kontrol edip gerekirse kapat.",
-            NOTIFY_TRIGGER_WEATHER_CAUTION: f"{room}: Hava durumu uyarısı varken pencere veya kapı açık. Lütfen kontrol et.",
-            NOTIFY_TRIGGER_OFFICIAL_WARNING_CLOSED: f"{room} için resmî bir koruma talimatı aktif. İzlenen pencere ve kapılar şu anda kapalı; kapalı tut ve resmî talimatları takip et.",
-            NOTIFY_TRIGGER_ALL_CLEAR: f"{room}: Tehlike geçti. Koruma engeli kaldırıldı; normal öneriler yeniden geçerli.",
-        },
-    }
-    return titles[lang], messages[lang][trigger]
 
+async def _target_languages(hass: HomeAssistant, target: str) -> dict[str, list[str]]:
+    """Resolve only official mobile-app ownership and notify-group membership."""
+    from homeassistant.components.frontend.storage import async_user_store
+
+    system = hass.config.language
+    registry = er.async_get(hass)
+    recipients = {}
+    user_languages = {}
+    pending = [target]
+    visited = set()
+    while pending:
+        entity_id = pending.pop()
+        if entity_id in visited:
+            continue
+        visited.add(entity_id)
+        row = registry.async_get(entity_id)
+        if row and row.platform == "group":
+            state = hass.states.get(entity_id)
+            members = state.attributes.get("entity_id") if state else None
+            if isinstance(members, (list, tuple)) and members and all(
+                isinstance(member, str) and member.startswith("notify.") for member in members
+            ):
+                pending.extend(reversed(members))
+                continue
+        language = system
+        if row and row.platform == "mobile_app" and row.config_entry_id:
+            device_entry = hass.config_entries.async_get_entry(row.config_entry_id)
+            user_id = device_entry.data.get("user_id") if device_entry and device_entry.domain == "mobile_app" else None
+            if isinstance(user_id, str) and user_id:
+                if user_id not in user_languages:
+                    store = await async_user_store(hass, user_id)
+                    prefs = store.data.get("language")
+                    user_languages[user_id] = prefs.get("language") if isinstance(prefs, dict) else None
+                language = user_languages[user_id] or system
+        code = await async_prepare_language(hass, language)
+        recipients.setdefault(code, []).append(entity_id)
+    if len(recipients) == 1:
+        return {next(iter(recipients)): [target]}
+    return recipients or {await async_prepare_language(hass, system): [target]}
 
 
 async def _async_send(
@@ -125,23 +123,19 @@ async def _async_send(
     if not isinstance(target, str) or not target:
         return False
 
-    title, message = _message(
-        hass.config.language,
-        display_name or subentry.title,
-        trigger,
-    )
     try:
-        await hass.services.async_call(
-            "notify",
-            "send_message",
-            {"message": message, "title": title},
-            target={"entity_id": target},
-            # Record the warning fingerprint only after Home Assistant has
-            # actually executed the notify service. With blocking=False a
-            # failing notify target looked successful and the same hazard was
-            # then suppressed forever.
-            blocking=True,
-        )
+        recipients = await _target_languages(hass, target)
+    except Exception:  # A missing frontend profile must not suppress a notification.
+        _LOGGER.debug("Unable to resolve notify profile for %s", target, exc_info=True)
+        recipients = {await async_prepare_language(hass, hass.config.language): [target]}
+    try:
+        for language, entities in recipients.items():
+            title, body = _message(language, display_name or subentry.title, trigger)
+            await hass.services.async_call(
+                "notify", "send_message", {"message": body, "title": title},
+                target={"entity_id": entities[0] if len(entities) == 1 else entities},
+                blocking=True,
+            )
         return True
     except Exception:  # noqa: BLE001 - a notification target must not break advice
         _LOGGER.exception("Unable to send Lüftungsassistent notification to %s", target)

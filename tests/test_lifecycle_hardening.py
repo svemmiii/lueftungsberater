@@ -449,7 +449,7 @@ async def test_setup_failure_during_platform_forwarding_rolls_back_partial_platf
             calls.append("unload")
             return True
 
-    hass = SimpleNamespace(config_entries=ConfigEntries())
+    hass = SimpleNamespace(config_entries=ConfigEntries(), config=SimpleNamespace(language="en"))
     entry = SimpleNamespace(
         entry_id="entry",
         data={CONF_ENTRY_KIND: ENTRY_KIND_LOCAL},

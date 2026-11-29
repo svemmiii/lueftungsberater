@@ -1,7 +1,6 @@
 """Smoke/regression checks for display-only 0.11.3 changes."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 from datetime import datetime
@@ -10,10 +9,11 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 COMP = Path(__file__).resolve().parents[1] / 'custom_components' / 'lueftungsberater'
-spec = importlib.util.spec_from_file_location('lb_qol_localization', COMP / 'localization.py')
-assert spec and spec.loader
-lang = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(lang)
+from integration_modules import pure_module
+lang = pure_module("localization")
+for path in (COMP / "translations").glob("*.json"):
+    pure_module("language_packs")._prepare(path.stem)
+
 
 langs = ('de', 'en', 'tr')
 count = 0

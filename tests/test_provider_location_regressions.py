@@ -210,7 +210,7 @@ def test_malformed_explicit_footprint_is_unknown(polygon):
         ap._parse_cap_document(document, 50, 5.5)
 
 @pytest.mark.asyncio
-async def test_nina_regional_dashboard_failure_falls_back_to_nationwide_sources():
+async def test_nina_regional_dashboard_failure_falls_back_to_nationwide_sources(hass):
     availability = {
         "nina_auto_mowas": True,
         "nina_auto_katwarn": True,
@@ -228,7 +228,7 @@ async def test_nina_regional_dashboard_failure_falls_back_to_nationwide_sources(
         ),
         patch.object(ap, "_nina_nationwide_candidates", nationwide),
     ):
-        data = await ap._fetch_nina_warnings(object(), LOCATION, ap.AutoProviderState())
+        data = await ap._fetch_nina_warnings(hass, object(), LOCATION, ap.AutoProviderState())
     nationwide.assert_awaited_once()
     assert data.available
     assert data.error is None
@@ -237,13 +237,13 @@ async def test_nina_regional_dashboard_failure_falls_back_to_nationwide_sources(
 
 
 @pytest.mark.asyncio
-async def test_nina_partial_outage_keeps_known_civil_source():
+async def test_nina_partial_outage_keeps_known_civil_source(hass):
     responses = [[], [], RuntimeError("offline"), [], [], []]
     with (
         patch.object(ap, "_nina_regional_candidates", AsyncMock(return_value=None)),
         patch.object(ap, "_get_json", AsyncMock(side_effect=responses)),
     ):
-        data = await ap._fetch_nina_warnings(object(), LOCATION, ap.AutoProviderState())
+        data = await ap._fetch_nina_warnings(hass, object(), LOCATION, ap.AutoProviderState())
     assert not data.available
     assert data.error == "nina_partial_failure"
     assert data.source_availability["nina_auto_mowas"]

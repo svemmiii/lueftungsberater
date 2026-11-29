@@ -5,6 +5,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .language_packs import message
 from .const import DOMAIN, INTEGRATION_VERSION
 from .coordinator import LueftungsberaterRoomCoordinator
 
@@ -37,14 +38,6 @@ class LueftungsberaterRoomEntity(
             identifiers={(DOMAIN, self.subentry.subentry_id)},
             name=f"{self.entry.title} · {self.subentry.title}",
             manufacturer="Lüftungsassistent",
-            model=(
-                "Raum-Lüftungsassistent"
-                if str(self.hass.config.language).lower().startswith("de")
-                else (
-                    "Oda havalandırma danışmanı"
-                    if str(self.hass.config.language).lower().startswith("tr")
-                    else "Room ventilation advisor"
-                )
-            ),
+            model=message(self.hass.config.language, "device_room_model"),
             sw_version=INTEGRATION_VERSION,
         )

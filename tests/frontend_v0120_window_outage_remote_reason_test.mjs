@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync('custom_components/lueftungsberater/frontend/lueftungsberater-card.js', 'utf8');
+import { source } from "./card_source.mjs";
 class ElementStub {
   attachShadow() {
     this.shadowRoot = { innerHTML: '', querySelector() { return null; }, querySelectorAll() { return []; } };

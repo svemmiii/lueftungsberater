@@ -42,3 +42,9 @@ Im [GitHub-Issue-Tracker](https://github.com/svemmiii/lueftungsberater/issues). 
 **Bitte vorher private Daten entfernen:** Zugangstoken, genaue GPS-Positionen, persönliche Adressen und andere vertrauliche Angaben gehören nicht in ein öffentliches Issue.
 
 [← Zur Übersicht](../README.md)
+
+## HTTP-Zähler und letzte Anbieterfehler
+
+Öffne **Einstellungen → Geräte & Dienste → Lüftungsassistent**. Über das Menü des gewünschten Integrationseintrags kannst du die Diagnosedaten herunterladen. Unter `http_polling` findest du die für diesen Eintrag verfügbaren Zähler sowie je Quelle den letzten Versuch, den letzten Erfolg und gegebenenfalls einen Fehlerhinweis. Der Export liest den vorhandenen Laufzeitstand. Vor dem ersten Abruf oder nach einem Neustart können einzelne Werte fehlen. Fehlertexte mit potenziell privaten Daten werden maskiert.
+
+Eine eigene Automation oder Karte, die früher das Sensorattribut `http_polling` gelesen hat, muss für diese technischen Zähler angepasst werden. Die Lüftungssteuerung benötigt dieses Attribut nicht.

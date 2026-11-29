@@ -44,9 +44,8 @@ def _provider():
         "_evaluate_nina_like_entities", "_manual_warning_assessment",
         "_automatic_warning_assessment", "_is_ambiguous_clear_update",
     }
-    policy_spec = importlib.util.spec_from_file_location("lb_official_policy", ROOT / "warning_policy.py")
-    policy = importlib.util.module_from_spec(policy_spec)
-    policy_spec.loader.exec_module(policy)
+    from integration_modules import pure_module
+    policy = pure_module("warning_policy")
     names.add("_apply_manual_official_notice")
     return _extract("providers.py", names, {
         "assess_official_warning": policy.assess_official_warning,

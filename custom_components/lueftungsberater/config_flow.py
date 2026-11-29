@@ -38,6 +38,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .areas import room_area_name
+from .language_packs import message, async_prepare_language
 from .const import (
     CONF_AREA_ID,
     CONF_CLIMATE,
@@ -263,19 +264,11 @@ def _warning_source_options(hass: HomeAssistant) -> list[SelectOptionDict]:
     config flow unusable. Known warning integrations are included directly;
     the generic warning-name scan is best-effort only.
     """
-    language = str(getattr(hass.config, "language", "en") or "en").lower()
-    if language.startswith("de"):
-        none_label = "Kein Warndienst"
-    elif language.startswith("tr"):
-        none_label = "Uyarı hizmeti yok"
-    else:
-        none_label = "No warning service"
-
     # SelectSelector requires one homogeneous option format. Dynamic provider
     # labels need SelectOptionDict, so the optional "none" entry must use the
     # same format instead of mixing a plain string with labelled dictionaries.
     options: list[SelectOptionDict] = [
-        SelectOptionDict(value=WARNING_SOURCE_NONE, label=none_label)
+        SelectOptionDict(value=WARNING_SOURCE_NONE, label=WARNING_SOURCE_NONE)
     ]
     known_domains = {"nina", "dwd_weather_warnings"}
 
@@ -433,10 +426,10 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False) -> vol.Sc
     )
 
 
-def _local_schema(hass: HomeAssistant, *, compact_auto: bool = False) -> vol.Schema:
+def _local_schema(hass: HomeAssistant, *, compact_auto: bool = False, language: str | None = None) -> vol.Schema:
     return vol.Schema(
         {
-            vol.Required(CONF_INSTANCE_NAME, default="Lüftungsassistent"): TextSelector(
+            vol.Required(CONF_INSTANCE_NAME, default=message(language, "ui_assistant_name")): TextSelector(
                 TextSelectorConfig()
             ),
             **dict(_global_schema(hass, compact_auto=compact_auto).schema),
@@ -873,7 +866,7 @@ async def _validate_remote(hass: HomeAssistant, data: dict[str, Any]) -> str | N
     return error
 
 
-def _remote_room_options(payload: dict[str, Any] | None) -> list[SelectOptionDict]:
+def _remote_room_options(payload: dict[str, Any] | None, language: str | None = None) -> list[SelectOptionDict]:
     """Return rooms advertised by a remote as stable multi-select options."""
     options: list[SelectOptionDict] = []
     instances = payload.get("instances", []) if isinstance(payload, dict) else []
@@ -883,7 +876,7 @@ def _remote_room_options(payload: dict[str, Any] | None) -> list[SelectOptionDic
         if not isinstance(instance, dict):
             continue
         instance_id = str(instance.get("id") or "")
-        instance_name = str(instance.get("name") or "Fresh Air Assistant")
+        instance_name = str(instance.get("name") or message(language, "ui_assistant_name"))
         rooms = instance.get("rooms", [])
         if not instance_id or not isinstance(rooms, list):
             continue
@@ -905,9 +898,9 @@ def _remote_room_options(payload: dict[str, Any] | None) -> list[SelectOptionDic
 
 def _remote_selection_schema(
     payload: dict[str, Any] | None,
-    selected: list[str] | None = None,
+    selected: list[str] | None = None, *, language: str | None = None,
 ) -> vol.Schema:
-    options = _remote_room_options(payload)
+    options = _remote_room_options(payload, language)
     available = {str(option["value"]) for option in options}
     if selected is None:
         # First-time setup may conveniently default to every advertised room.
@@ -957,7 +950,7 @@ def _remote_endpoint_is_duplicate(
 
 def _remote_summary(
     payload: dict[str, Any] | None,
-    fallback_name: str = "Home Assistant",
+    fallback_name: str = "Home Assistant", *, language: str | None = None,
 ) -> dict[str, str]:
     """Return a compact, human-friendly summary of the remote snapshot."""
     instances = payload.get("instances", []) if isinstance(payload, dict) else []
@@ -969,12 +962,12 @@ def _remote_summary(
     for index, instance in enumerate(instances, start=1):
         if not isinstance(instance, dict):
             continue
-        instance_name = str(instance.get("name") or f"Lüftungsassistent {index}")
+        instance_name = str(instance.get("name") or f"{message(language, 'ui_assistant_name')} {index}")
         rooms = instance.get("rooms", [])
         if not isinstance(rooms, list):
             rooms = []
         room_names = [
-            str(room.get("name") or f"Raum {room_index}")
+            str(room.get("name") or message(language, "ui_room_number", index=room_index))
             for room_index, room in enumerate(rooms, start=1)
             if isinstance(room, dict)
         ]
@@ -996,7 +989,19 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure local and Tailscale-remote Lüftungsassistent instances."""
 
     VERSION = 1
-    MINOR_VERSION = 15
+    MINOR_VERSION = 16
+
+    async def _async_form_language(self):
+        from homeassistant.components.frontend.storage import async_user_store
+
+        language = self.hass.config.language
+        if user_id := self.context.get("user_id"):
+            store = await async_user_store(self.hass, user_id)
+            preferences = store.data.get("language")
+            if isinstance(preferences, dict):
+                language = preferences.get("language") or language
+        return await async_prepare_language(self.hass, language)
+
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         return self.async_show_menu(
@@ -1005,12 +1010,13 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_local(self, user_input: dict[str, Any] | None = None):
+        language = await self._async_form_language()
         errors: dict[str, str] = {}
         if user_input is not None:
             data = _normalize_local_input(user_input)
             errors = _local_source_errors(data)
             if not errors:
-                title = str(data.pop(CONF_INSTANCE_NAME)).strip() or "Lüftungsassistent"
+                title = str(data.pop(CONF_INSTANCE_NAME)).strip() or message(language, "ui_assistant_name")
                 data[CONF_ENTRY_KIND] = ENTRY_KIND_LOCAL
                 # Local assistants are manually created, repeatable config entries.
                 # They intentionally do not use ConfigEntry.unique_id: Home Assistant
@@ -1021,13 +1027,13 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # On first setup, show only the automatic source modes and location.
             # Selecting a manual mode reveals its specific source fields if the
             # first submission needs them. Existing reconfigures are unaffected.
-            schema = _local_schema(self.hass, compact_auto=user_input is None)
+            schema = _local_schema(self.hass, compact_auto=user_input is None, language=language)
         except Exception:  # noqa: BLE001 - never strand the user on a generic error
             _LOGGER.exception("Unable to build local Lüftungsassistent setup form")
             schema = vol.Schema(
                 {
                     vol.Required(
-                        CONF_INSTANCE_NAME, default="Lüftungsassistent"
+                        CONF_INSTANCE_NAME, default=message(language, "ui_assistant_name")
                     ): TextSelector(TextSelectorConfig()),
                     vol.Optional(
                         CONF_WEATHER_SOURCE_MODE, default=DEFAULT_WEATHER_SOURCE_MODE
@@ -1121,7 +1127,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._pending_remote_error = error
         if error is None:
             fallback_title = getattr(self, "_pending_remote_title", "Home Assistant")
-            self._pending_remote_summary = _remote_summary(payload, fallback_title)
+            self._pending_remote_summary = _remote_summary(payload, fallback_title, language=await self._async_form_language())
             self._pending_remote_payload = payload
         return self.async_show_progress_done(next_step_id="remote_confirm")
 
@@ -1153,7 +1159,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not selected:
                 return self.async_show_form(
                     step_id="remote_confirm",
-                    data_schema=_remote_selection_schema(payload, []),
+                    data_schema=_remote_selection_schema(payload, [], language=await self._async_form_language()),
                     errors={"base": "select_room"},
                     description_placeholders=getattr(
                         self, "_pending_remote_summary", {"instances": "0", "rooms": "0"}
@@ -1164,7 +1170,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title=title, data=data)
         return self.async_show_form(
             step_id="remote_confirm",
-            data_schema=_remote_selection_schema(payload),
+            data_schema=_remote_selection_schema(payload, language=await self._async_form_language()),
             description_placeholders=getattr(
                 self,
                 "_pending_remote_summary",
@@ -1255,7 +1261,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                _local_schema(self.hass),
+                _local_schema(self.hass, language=await self._async_form_language()),
                 user_input or _local_form_defaults(entry),
             ),
             errors=errors,
@@ -1291,7 +1297,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if error is None:
                 self._pending_remote_title = title
                 self._pending_remote_data = data
-                self._pending_remote_summary = _remote_summary(payload, title)
+                self._pending_remote_summary = _remote_summary(payload, title, language=await self._async_form_language())
                 self._pending_remote_payload = payload
                 self._pending_remote_previous_selection = list(
                     entry.data.get(CONF_REMOTE_SELECTED_ROOMS, []) or []
@@ -1329,7 +1335,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not selected:
                 return self.async_show_form(
                     step_id="reconfigure_confirm",
-                    data_schema=_remote_selection_schema(payload, previous),
+                    data_schema=_remote_selection_schema(payload, previous, language=await self._async_form_language()),
                     errors={"base": "select_room"},
                     description_placeholders=getattr(
                         self, "_pending_remote_summary", {"instances": "0", "rooms": "0"}
@@ -1345,7 +1351,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
         return self.async_show_form(
             step_id="reconfigure_confirm",
-            data_schema=_remote_selection_schema(payload, previous),
+            data_schema=_remote_selection_schema(payload, previous, language=await self._async_form_language()),
             description_placeholders=getattr(
                 self,
                 "_pending_remote_summary",

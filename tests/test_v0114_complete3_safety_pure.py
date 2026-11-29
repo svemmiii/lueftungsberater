@@ -191,7 +191,10 @@ def test_fresh_nina_dashboard_confirms_cached_detail_without_faking_new_cap_sent
     }]}
     geometry = {"type": "Polygon", "coordinates": []}
 
-    async def regional(_session, _location, _state):
+    from functools import partial
+    hass = SimpleNamespace(data={}, async_add_executor_job=asyncio.to_thread)
+
+    async def regional(_hass, _session, _location, _state):
         return "053820000000", {"mow.smoke-id": ("mowas", "1", {})}
 
     async def get_json(_session, url):
@@ -201,7 +204,7 @@ def test_fresh_nina_dashboard_confirms_cached_detail_without_faking_new_cap_sent
     env = _ast_functions("auto_providers.py", {
         "AutoWarningRecord", "AutoWarningData", "_nina_record", "_fetch_nina_warnings",
     }, {
-        "field": field, "asyncio": asyncio, "timedelta": timedelta,
+        "field": field, "asyncio": asyncio, "partial": partial, "DOMAIN": "lueftungsberater", "timedelta": timedelta,
         "_NINA_BASE": "https://example.invalid",
         "_LOGGER": SimpleNamespace(debug=lambda *args, **kwargs: None),
         "dt_util": SimpleNamespace(utcnow=lambda: clock["now"]),
@@ -215,14 +218,14 @@ def test_fresh_nina_dashboard_confirms_cached_detail_without_faking_new_cap_sent
     })
     state = SimpleNamespace(nina_cache={})
     location = SimpleNamespace(latitude=50.7, longitude=7.1)
-    first_data = asyncio.run(env["_fetch_nina_warnings"](None, location, state))
+    first_data = asyncio.run(env["_fetch_nina_warnings"](hass, None, location, state))
     assert first_data.available
     assert len(calls) == 2  # Fresh detail + geometry
     assert first_data.warnings[0].evidence_at == first
     assert first_data.warnings[0].issued_at == datetime.fromisoformat(sent)
 
     clock["now"] = first + timedelta(minutes=10)
-    second_data = asyncio.run(env["_fetch_nina_warnings"](None, location, state))
+    second_data = asyncio.run(env["_fetch_nina_warnings"](hass, None, location, state))
     assert second_data.available
     assert len(calls) == 2  # No extra detail requests; active dashboard refetched
     assert second_data.warnings[0].evidence_at == clock["now"]
@@ -240,7 +243,7 @@ def test_fresh_nina_dashboard_confirms_cached_detail_without_faking_new_cap_sent
     env["_nina_nationwide_candidates"] = nationwide_failure
     clock["now"] = first + timedelta(minutes=20)
     try:
-        asyncio.run(env["_fetch_nina_warnings"](None, location, state))
+        asyncio.run(env["_fetch_nina_warnings"](hass, None, location, state))
     except RuntimeError:
         pass
     else:

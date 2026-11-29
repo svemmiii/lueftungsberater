@@ -1,23 +1,7 @@
 """One language-independent safety policy for normalized official warnings."""
 from __future__ import annotations
 from datetime import datetime, timedelta
-import importlib.util
-from pathlib import Path
-import sys
-
-if __package__:
-    from . import warning_language as _warnings
-else:
-    # The existing independent tests load this facade directly, without HA.
-    # Load the same pure module, without executing the integration __init__.
-    _name = "_lueftungsberater_warning_language"
-    if _name not in sys.modules:
-        _path = Path(__file__).with_name("warning_language.py")
-        _spec = importlib.util.spec_from_file_location(_name, _path)
-        _module = importlib.util.module_from_spec(_spec)
-        sys.modules[_name] = _module
-        _spec.loader.exec_module(_module)
-    _warnings = sys.modules[_name]
+from . import warning_language as _warnings
 
 aware = _warnings.aware
 plain_text = _warnings.plain_text
@@ -156,6 +140,27 @@ def assess_official_warning(record, now: datetime, *, explicit_close=False, elev
             transitions.append(block_effective)
     for period in analysis.close_intervals:
         transitions.extend(v for v in (period.onset, period.ends) if v is not None and v > now)
+    # Explain this message from the same verified evidence used above. A future
+    # ordinary weather advisory is not in itself a future hard lock.
+    uncertain = analysis.uncertain or scope_uncertain or gust_time_uncertain or conflict
+    future = []
+    if timing_valid and area_known:
+        if severe_wind and start_lock and now < start_lock and (gust_ends is None or start_lock < gust_ends):
+            future.append(start_lock)
+        if multiblock:
+            future.extend(order.period.onset for order in analysis.close_orders
+                          if order.period.onset and now < order.period.onset
+                          and (order.period.ends is None or order.period.onset < order.period.ends))
+        elif explicit_close and analysis.close_area_verified and effective and now < effective:
+            future.append(effective)
+    if hard:
+        impact = "active"
+    elif future and not (conflict or gust_time_uncertain or scope_uncertain or analysis.timing_uncertain):
+        impact = "upcoming"
+    elif not timing_valid or not area_known or uncertain:
+        impact = "uncertain"
+    else:
+        impact = "relevant" if relevant else "information"
     return {
         "id": str(getattr(record, "warning_id", "")),
         "provider": str(getattr(record, "provider_domain", "")),
@@ -172,13 +177,15 @@ def assess_official_warning(record, now: datetime, *, explicit_close=False, elev
                             "ends": order.period.ends.isoformat() if order.period.ends else None,
                             "provenance": order.provenance.to_dict()} for order in analysis.close_orders],
         "relevant": relevant, "wind": wind, "hard_lock": hard,
+        "safety_impact": impact,
+        "safety_impact_from": min(future).isoformat() if impact == "upcoming" else None,
         "level": "lock" if hard else "strong" if strong_wind else "caution",
         "phase": phase, "timing_uncertain": not timing_valid or analysis.timing_uncertain,
         "gust_min_kmh": lower, "gust_max_kmh": upper,
         "gust_source": speed_source,
         "gust_original_text": gust_text,
         "gust_conflict": conflict,
-        "interpretation_uncertain": analysis.uncertain or scope_uncertain or gust_time_uncertain or conflict,
+        "interpretation_uncertain": uncertain,
         "cap_languages": list(analysis.languages),
         "language_issues": list(analysis.issues),
         "gust_polarity_conflict": any(item.get("polarity_conflict", False) for item in evidence),

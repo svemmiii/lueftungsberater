@@ -34,6 +34,19 @@ Ersetze `sensor.dein_lueftungsassistent_raum` durch die **tatsächliche Haupt-En
 
 Der Diagramm-Cursor zeigt Werte am gewählten Zeitpunkt. Er berechnet die damalige Lüftungsempfehlung nicht im Nachhinein neu. Fehlende alte Messpunkte oder Ampelfarben werden nicht erfunden.
 
+## Einen Zeitpunkt ansehen
+
+Beim Öffnen zeigt die Karte den neuesten verfügbaren Stand. Bewege die Maus über die Kurve oder tippe auf den Graphen. Du kannst den Auswahlbalken auch mit gedrückter Maustaste oder dem Finger verschieben. Die Einzelwerte folgen dem markierten Zeitpunkt. Erreicht die Auswahl den rechten Rand oder bleibt sie fünf Minuten unberührt, erscheint wieder der Live-Stand. Für den temporären Zeitraum stehen 6 Stunden, 24 Stunden, 7 Tage und 30 Tage zur Verfügung. Nach der Auswahl zeichnet die Karte den neuen Zeitraum, sobald die benötigten Daten vorliegen.
+
+Der Pfeil **Einzelwerte** unter dem Graphen bestimmt, welche Ansicht beim nächsten Öffnen erscheint. Graph, Raumstatus-Verlauf, Kurvenauswahl, Achsen und Datenhinweise bleiben beim Einklappen sichtbar.
+
+| Manuell gespeicherte Ansicht | Beim Anschauen eines Zeitpunkts | Nach der Rückkehr zum Live-Stand |
+| --- | --- | --- |
+| Eingeklappt | Einzelwerte zum markierten Zeitpunkt eingeblendet | Einzelwerte wieder eingeklappt |
+| Ausgeklappt | Einzelwerte zum markierten Zeitpunkt eingeblendet | Aktuelle Einzelwerte sichtbar |
+
+Die Karte speichert die manuelle Wahl im Browser unter einem eigenen Schlüssel je Dashboardpfad, Kartenposition und Raumentität. Ein erneutes Öffnen derselben Ansicht erhält die Wahl auch nach einem Server- oder Geräte-Neustart, solange die Websitedaten erhalten bleiben. Eine andere Position nach einem Dashboard-Umbau kann einen neuen Schlüssel erhalten. Bei gesperrtem Browserspeicher gilt die Wahl für die geöffnete Karte.
+
 ## Erste Aktivierung und Berechtigungen
 
 Falls für eine gewünschte Messgröße noch keine eigene Historie existiert, kann die erstmalige Aktivierung einer Aufzeichnung **Administratorrechte** erfordern, da zusätzliche Entities angelegt werden. Bereits aktivierte Historien lassen sich auch von normalen berechtigten Benutzern ansehen.

@@ -85,7 +85,7 @@ async def test_ordinary_rooms_remote_configuration_and_history_survive(hass):
     history_before = deepcopy(hass.data[DOMAIN]["history"])
     for obj in (local, remote):
         assert await async_migrate_entry(hass, obj)
-        assert obj.minor_version == 15
+        assert obj.minor_version == 16
         assert {
             key: dict(child.data) for key, child in obj.subentries.items()
         } == before[obj.entry_id]

@@ -2,6 +2,20 @@
 
 Hier stehen die **zusammengefassten Änderungen pro Version**, nicht einzelne interne Testläufe oder unfertige Zwischenstände. Für ältere tatsächlich veröffentlichte Fassungen ist die [GitHub-Releaseübersicht](https://github.com/svemmiii/lueftungsberater/releases) die maßgebliche Quelle.
 
+## v0.12.1 – Stand zur Prüfung · 29. November 2026
+
+- Die NINA-Gebietsauflösung, Polygonprüfung und CAP-Auswertung laufen im Executor. Die Geodatenbank schließt ihre Leseverbindungen nach jeder Abfrage. Der Warnungsumfang, die Abrufintervalle und die Grenzwerte bleiben erhalten.
+- Die Konfigurationsmigration auf 1.16 räumt frühere Stations-Subentries, zugehörige Sensoren sowie eindeutig identifizierte Geräte auf. Zugeordnete Fremdgeräte und aktive Räume bleiben erhalten. Der Warnungscode verwendet reguläre Paketimporte.
+- Die HTTP-Polling-Zähler stehen im Diagnoseexport des Eintrags. Bei gleichbleibender Raumempfehlung erzeugen geänderte Zähler keine zusätzlichen Recorder-Zustände.
+- Die Historienkarte zeichnet den gewählten Zeitraum nach Eintreffen der Daten. Hover, Klick oder Touch wählen einen historischen Zeitpunkt. Am rechten Rand oder nach fünf Minuten ohne Bedienung verschwindet der Cursor. Historische Einzelwerte öffnen sich vorübergehend. Die manuelle Auswahl wird pro Browser, Kartenposition und Raum gespeichert.
+- Die Übersetzungen für Deutsch, Englisch und Türkisch liegen im bestehenden Sprachordner. Weitere Oberflächensprachen können per JSON ergänzt werden. Abschnitts- und Feldpfade für passive Belüftung und weitere Warnhinweise wurden korrigiert. Zuordenbare Notify-Ziele unterstützen die Profilsprache.
+- Der Karteneditor bezeichnet die Darstellungsgrößen als Klein, Mittel und Groß. Die manuelle Hintergrunddeckkraft wirkt direkt in der Vorschau. Bestehende YAML-Werte bleiben gültig.
+- Jede angezeigte amtliche Meldung erhält ihre eigene Einordnung der Fenstersperre. Eine belegte aktive oder bevorstehende Sperre und unklare Fälle sind auch bei mehreren Meldungen unterscheidbar.
+
+- Nachprüfung: Der Historiencursor und seine Einzelwerte kehren auch bei fokussiertem Zeitraumfeld zu Live zurück, ohne das Feld zu ersetzen. Nachtlüftungszeiten folgen der Anzeigezeitzone des Profils; die fachliche Nachtberechnung bleibt an der Quelle. Die Hintergrundfläche übernimmt den nativen Kartenhintergrund einschließlich Transparenz und Farbverlauf. Reine Informationsmeldungen verdecken keine gültige Entwarnung mehr; aktive oder nicht eindeutig rein informative Meldungen unterdrücken weiterhin widersprüchliche Entwarnungen.
+
+[Prüfergebnisse und Migration](docs/ENTWICKLUNGSBERICHT-v0.12.1.md)
+
 ## v0.12.0 – Alpha (5. November 2026)
 
 - GitHub-CI-Nachprüfung: Ruff-F401 in einem reinen Testmodul korrigiert; Übersetzungs- und Lifetime-Regressionsprüfungen auf die bereits geltende Fenster-Handlungsampel abgestimmt. Der CO₂-Lifetime-Test prüft ausdrücklich, dass anhaltender CO₂-Bedarf nicht wegen einer erfolglosen Feuchtesitzung als Grün erscheint. Keine Änderung an der Produktlogik.

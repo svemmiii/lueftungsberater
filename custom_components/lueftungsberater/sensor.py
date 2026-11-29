@@ -13,7 +13,6 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers import entity_registry as er
 
 from .airing import get_tracker
-from .auto_providers import _state as auto_provider_state
 from .api import remote_access_info
 from .const import (
     CONF_CLIMATE,
@@ -328,11 +327,7 @@ class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
         super().__init__(entry, subentry, coordinator)
         self.metric = metric
         self._attr_unique_id = history_sensor_unique_id(subentry.subentry_id, metric)
-        self._attr_name = (
-            "Historie Entscheidung" if metric == "decision"
-            else "Historie Oberflächenfeuchte (berechnet)" if metric == "surface_humidity"
-            else f"Historie {HISTORY_METRICS[metric][0]}"
-        )
+        self._attr_translation_key = f"history_{metric}"
         if metric == "decision":
             self._attr_state_class = None
         else:
@@ -839,9 +834,6 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             attrs["warning_notices"] = [dict(item) for item in warnings.warning_notices]
         if warnings.next_transition_at is not None:
             attrs["warning_next_transition_at"] = warnings.next_transition_at.isoformat()
-        polling = auto_provider_state(self.hass, self.entry).polling_diagnostics
-        if polling:
-            attrs["http_polling"] = dict(polling)
         if warnings.official_close_instruction:
             attrs["official_close_instruction"] = True
         return attrs

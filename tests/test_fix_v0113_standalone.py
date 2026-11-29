@@ -3,15 +3,17 @@ from __future__ import annotations
 import ast
 import math
 import re
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 SRC = Path(__file__).resolve().parents[1] / 'custom_components' / 'lueftungsberater'
-spec = spec_from_file_location('test_fix_localization', SRC/'localization.py')
-module = module_from_spec(spec); spec.loader.exec_module(module)
+from integration_modules import pure_module
+module = pure_module("localization")
+for path in (SRC / "translations").glob("*.json"):
+    pure_module("language_packs")._prepare(path.stem)
+
 
 
 def test_dst_night_end_fallback():

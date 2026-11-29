@@ -7,6 +7,7 @@ silently assigned to a whole country.
 """
 from __future__ import annotations
 
+from contextlib import closing
 from functools import lru_cache
 import json
 import lzma
@@ -31,7 +32,7 @@ def _decode(data: bytes) -> dict[str, Any]:
 def geocode_geometry(scheme: str, code: str) -> dict[str, Any] | None:
     """Resolve a typed CAP region code or its exact official NUTS alias."""
     key = f"{scheme.strip().upper()}|{code.strip().upper()}"
-    with _connect() as db:
+    with closing(_connect()) as db:
         row = db.execute("SELECT geometry FROM region WHERE key=?", (key,)).fetchone()
         if row is None:
             alias = db.execute("SELECT target FROM alias WHERE key=?", (key,)).fetchone()
@@ -48,7 +49,7 @@ def coordinate_country(lat: float, lon: float) -> str | None:
     """
     from .auto_providers import _geojson_contains_point
 
-    with _connect() as db:
+    with closing(_connect()) as db:
         candidates = db.execute(
             "SELECT code, geometry FROM country "
             "WHERE west <= ? AND east >= ? AND south <= ? AND north >= ?",

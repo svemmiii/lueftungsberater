@@ -80,6 +80,8 @@ Automatische amtliche Quellen hängen vom Land ab: In Deutschland ist unter ande
 
 [**Dashboard-Karten →**](docs/DASHBOARD.md) · [**Historienkarte einrichten →**](docs/HISTORIE.md)
 
+In der Historie wählst du einen Zeitpunkt direkt im Graphen mit Maus oder Finger. Der Pfeil unter dem Graphen merkt sich, ob du die Einzelwerte im Alltag sehen möchtest.
+
 ## Sprachen, Daten und Datenschutz
 
 Die Benutzeroberfläche und die eigenen Empfehlungen stehen auf **Deutsch, Englisch und Türkisch** zur Verfügung. Amtliche Originaltexte werden nicht automatisch übersetzt. Die Auswertung strukturierter Warnfelder ist von der Oberflächensprache getrennt; bei Freitexten hängt die Erkennung weiterhin von den unterstützten Sprachmodulen und Formulierungen ab.
@@ -99,7 +101,9 @@ Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. 
 | [Historie](docs/HISTORIE.md) | Historienkarte, Beispielkonfiguration, Recorder und Aufbewahrung |
 | [Tailscale-Remote](docs/REMOTE.md) | Einrichtung, Berechtigungen, Datenschutz und Fehlerfälle |
 | [Häufige Fragen](docs/FEHLERBEHEBUNG.md) | Typische Probleme und Hinweise zur Fehlermeldung |
-| [Änderungen](CHANGELOG.md) | Zusammenfassung von v0.12.0 und älteren veröffentlichten GitHub-Releases |
+| [Übersetzen](docs/UEBERSETZEN.md) | Sprachdateien, Profilsprache und Benachrichtigungen |
+| [Entwicklungsbericht v0.12.1](docs/ENTWICKLUNGSBERICHT-v0.12.1.md) | Review-Punkte, Tests, Messungen und Dateiliste |
+| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.12.1 |
 
 ## Probleme melden und mithelfen
 

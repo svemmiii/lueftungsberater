@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.collection import ItemNotFound
 
+from .language_packs import async_prepare_language
 from .airing import async_get_or_create_tracker, async_stop_entry_trackers
 from .auto_providers import clear_auto_provider_cache
 from .air_quality import async_get_or_create_air_quality_tracker, async_stop_air_quality_tracker
@@ -80,7 +81,7 @@ _LOGGER = logging.getLogger(__name__)
 
 FRONTEND_URL = "/lueftungsberater/frontend"
 FRONTEND_FILE = "lueftungsberater-card.js"
-FRONTEND_VERSION = f"{INTEGRATION_VERSION}-multilingual-cap1"
+FRONTEND_VERSION = INTEGRATION_VERSION
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -332,6 +333,16 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Align the stored schema version without rewriting normal room data.
         updates["minor_version"] = 15
 
+    if entry.version == 1 and entry.minor_version < 16:
+        if entry_kind(entry) == ENTRY_KIND_LOCAL:
+            from .station_migration import async_remove_legacy_stations
+            try:
+                async_remove_legacy_stations(hass, entry)
+            except Exception:
+                _LOGGER.exception("Station migration failed for entry %s", entry.entry_id)
+                return False
+        updates["minor_version"] = 16
+
     # Pin before async_update_entry: the update event serializes the ConfigEntry
     # for the frontend, so its supported_subentry_types must already be correct.
     pin_subentry_capabilities(entry)
@@ -375,6 +386,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # our local-vs-remote model. Remote/Tailscale peers are read-only.
     pin_subentry_capabilities(entry)
 
+    await async_prepare_language(hass, hass.config.language)
     await _async_register_frontend(hass)
     async_register_api(hass)
 

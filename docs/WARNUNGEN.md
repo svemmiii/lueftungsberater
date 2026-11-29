@@ -62,3 +62,15 @@ Eine zusätzliche UI-Übersetzung bedeutet **nicht**, dass damit automatisch all
 Warn- und Entwarnungshinweise können über eine eingerichtete `notify`-Entity verschickt werden. Bei schweren Gefahren ist insbesondere ein vorhandener offener Fenster-/Türkontakt relevant; die verfügbaren Meldungsarten sind konfigurierbar. Eine rote Ampel bedeutet nicht automatisch, dass eine Push-Nachricht verschickt wird.
 
 [← Zur Übersicht](../README.md)
+
+## Kennzeichnung je Meldung ab v0.12.1
+
+| Bezeichnung | Bedeutung für diese Meldung |
+| --- | --- |
+| Nur zur Information | Die vorliegende Bewertung ergibt keinen Einfluss auf die Lüftung. |
+| Keine Sicherheitssperre durch diese Warnung | Die Meldung fließt in die Lüftungsbewertung ein. Die Voraussetzungen einer harten Sperre sind nicht erfüllt. |
+| Sicherheitssperre noch nicht aktiv | Eine vorhandene Zeit- oder Böenbewertung begründet eine künftige Sperre. Ein bekannter Sperrbeginn wird mit Uhrzeit angezeigt. |
+| Sicherheitssperre aktiv | Diese Meldung trägt eine aktive harte Sperre. Das kann bereits im Vorlauf vor dem eigentlichen Warnbeginn gelten. |
+| Keine eindeutige Bewertung möglich | Zeit, Ortsbezug, Interpretation oder die verfügbaren Angaben lassen keine verlässliche Aussage zu. |
+
+Die Einordnung steht bei der jeweils zugehörigen amtlichen Meldung. Mehrere Meldungen können gleichzeitig unterschiedliche Wirkungen haben. Eine Meldung ohne Sperre hebt eine aktive Sperre einer anderen Meldung nicht auf. Originaltitel, Beschreibung, Handlungshinweise und Quellenangaben bleiben lesbar.

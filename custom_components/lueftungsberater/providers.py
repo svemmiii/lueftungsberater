@@ -2460,6 +2460,8 @@ def _evaluate_nina_like_entities(
                 result.warning_ambiguous_clear = True
             if air_state == "none" and live_active and show_general and (headline or description):
                 info_candidates.append(headline or description)
+                if notice is not None and not notice["relevant"]:
+                    result.warning_notices.append(notice)
             continue
 
         warning_id = (
@@ -2695,6 +2697,7 @@ def _evaluate_dwd_warning_entities(
             # If DWD itself gives a window/ventilation protection instruction,
             # that instruction is authoritative regardless of the numeric level.
             if _has_official_close_instruction(instruction, description):
+                notice["safety_impact"] = "active"
                 result.warning_ids.add(warning_key)
                 result.official_close_instruction = True
                 result.weather_danger = True
@@ -2879,7 +2882,7 @@ def _automatic_warning_assessment(
             next_time = aware(notice["next_transition"])
             if next_time is not None and (result.next_transition_at is None or next_time < result.next_transition_at):
                 result.next_transition_at = next_time
-            if notice["relevant"] and air_status != "clear" and evidence_current:
+            if (notice["relevant"] or entry.data.get(CONF_SHOW_GENERAL_WARNINGS, False)) and air_status != "clear" and evidence_current:
                 notice["using_cached_data"] = not data.available
                 result.warning_notices.append(notice)
         if warning.effective is not None and warning.effective > now:

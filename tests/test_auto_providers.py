@@ -313,7 +313,7 @@ async def test_mobile_location_switches_to_dwd_after_timezone_country_resolution
 
 
 @pytest.mark.asyncio
-async def test_nina_combines_sources_point_filters_and_marks_dwd_as_weather():
+async def test_nina_combines_sources_point_filters_and_marks_dwd_as_weather(hass):
     square = {
         "type": "Polygon",
         "coordinates": [[[7.0, 50.6], [7.2, 50.6], [7.2, 50.8], [7.0, 50.8], [7.0, 50.6]]],
@@ -365,7 +365,7 @@ async def test_nina_combines_sources_point_filters_and_marks_dwd_as_weather():
         "custom_components.lueftungsberater.auto_providers._get_json",
         side_effect=fake_get_json,
     ):
-        result = await _fetch_nina_warnings(object(), _location(), AutoProviderState())
+        result = await _fetch_nina_warnings(hass, object(), _location(), AutoProviderState())
 
     by_id = {item.warning_id: item for item in result.warnings}
     assert set(by_id) == {"mow-1", "dwd-1"}
@@ -529,7 +529,7 @@ async def test_v014_migration_preserves_existing_weather_and_adds_auto_warning(
     entry.add_to_hass(hass)
 
     assert await async_migrate_entry(hass, entry) is True
-    assert entry.minor_version == 15
+    assert entry.minor_version == 16
     assert entry.data[CONF_WEATHER_SOURCE_MODE] == WEATHER_SOURCE_MANUAL
     assert entry.data[CONF_WEATHER] == "weather.home"
     assert entry.data[CONF_WARNING_SOURCE_MODE] == WARNING_SOURCE_AUTO_PLUS_MANUAL
@@ -582,7 +582,7 @@ def test_dwd_observation_freshness_requires_recent_verified_timestamp():
 
 
 @pytest.mark.asyncio
-async def test_nina_region_prefers_current_bkg_vg250_geometry():
+async def test_nina_region_prefers_current_bkg_vg250_geometry(hass):
     payload = {
         "type": "FeatureCollection",
         "features": [{
@@ -599,7 +599,7 @@ async def test_nina_region_prefers_current_bkg_vg250_geometry():
         "custom_components.lueftungsberater.auto_providers._get_json",
         AsyncMock(return_value=payload),
     ) as get_json:
-        result = await _resolve_nina_region_arses(object(), _location(lat=50.7, lon=7.1), state)
+        result = await _resolve_nina_region_arses(hass, object(), _location(lat=50.7, lon=7.1), state)
     assert result == ["053140000000"]
     assert state.nina_region_source == "bkg_vg250"
     assert "wfs_vg250" in get_json.await_args.args[1]
@@ -607,7 +607,7 @@ async def test_nina_region_prefers_current_bkg_vg250_geometry():
 
 
 @pytest.mark.asyncio
-async def test_nina_region_keeps_both_exact_boundary_districts():
+async def test_nina_region_keeps_both_exact_boundary_districts(hass):
     left = {"type": "Polygon", "coordinates": [[[7.0, 50.6], [7.1, 50.6], [7.1, 50.8], [7.0, 50.8], [7.0, 50.6]]]}
     right = {"type": "Polygon", "coordinates": [[[7.1, 50.6], [7.2, 50.6], [7.2, 50.8], [7.1, 50.8], [7.1, 50.6]]]}
     payload = {"type": "FeatureCollection", "features": [
@@ -619,7 +619,7 @@ async def test_nina_region_keeps_both_exact_boundary_districts():
         AsyncMock(return_value=payload),
     ):
         result = await _resolve_nina_region_arses(
-            object(), _location(lat=50.7, lon=7.1), AutoProviderState()
+            hass, object(), _location(lat=50.7, lon=7.1), AutoProviderState()
         )
     assert result == ["053140000000", "053820000000"]
 

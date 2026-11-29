@@ -6,6 +6,7 @@ import asyncio
 import pytest
 import time
 from test_v0114_complete2_pure import _extract
+from custom_components.lueftungsberater.language_packs import message
 
 PM = {"pm2_5": (5.,15.,30.,50.),"pm10": (9.,27.,54.,90.),"no2": (10.,30.,60.,100.),"o3": (24.,72.,144.,240.),"no2_parts": (5.,16.,32.,53.),"o3_parts": (12.,36.,72.,120.)}
 SPEC = {"co2_in":("CO2", "ppm", "co2_ppm", "source_co2"),"co2_out":("CO2 out", "ppm", "outdoor_co2_ppm", "source_outdoor_co2"),"humidity_in":("Humidity", "%", "humidity_inside", "source_humidity_inside"),"pm25_out":("PM2.5", "µg/m³", "air_quality_values.pm2_5", "source_pm25_outside"),"no2_in":("NO2", "µg/m³", "indoor_air_quality_values.no2", "source_no2_inside"),"voc_in":("VOC", "µg/m³", "indoor_air_quality_values.voc", "source_voc_inside"),"temp_in":("Temp", "°C", "temperature_inside", "source_temperature_inside"),"o3_out":("O3", "µg/m³", "air_quality_values.o3", "source_o3_outside")}
@@ -17,7 +18,7 @@ async def _mock_confirm_history_save(hass, store, payload):
 
 def defs():
     return _extract("history_support.py", {"finite_value","good_limits","allowed_metric","configured_metrics","history_data","history_sensor_unique_id","async_enable_history"}, {
-        "time":time,"HISTORY_METRICS":SPEC,"PM_LIMITS":PM,"AIR_QUALITY_LIMITS":PM,
+        "message": message, "time":time,"HISTORY_METRICS":SPEC,"PM_LIMITS":PM,"AIR_QUALITY_LIMITS":PM,
         "VOC_MASS_LIMITS":(300.,950.,3000.,10000.),"HCHO_LIMITS":(.03,.05,.1,.2),
         "DOMAIN":"lueftungsberater", "SUBENTRY_TYPE_ROOM":"room", "math":math,
         "async_save_history_confirmed":_mock_confirm_history_save,

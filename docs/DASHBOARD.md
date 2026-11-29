@@ -24,6 +24,12 @@ Die Übersicht zeigt mehrere Räume nebeneinander beziehungsweise untereinander,
 
 Mehrere lokale oder eingebundene Remote-Installationen können getrennt gruppiert werden. Im Karteneditor legst du fest, welche Instanzen und Räume sichtbar sind und in welcher Reihenfolge sie erscheinen.
 
+## Größe und Hintergrund der Raumkarte
+
+Im Karteneditor heißen die Größen **Klein**, **Mittel** und **Groß**. Vorhandene Konfigurationen mit `compact`, `normal` und `detailed` behalten ihre bisherige Größe.
+
+Im Theme-Modus bestimmt das Theme den Hintergrund. Wähle **Manuell**, um die Deckkraft von 0 bis 100 Prozent einzustellen. Während du den Regler bewegst, reagiert die Vorschau. Die Deckkraft gehört zur Hintergrundfläche. Schrift, Icons und die Kennzeichnung der Fenstersperre behalten ihren Kontrast. Bei transparenten Themes verwendet die manuelle Fläche die primäre Hintergrundfarbe als Basis.
+
 ## Zwei Ampelansichten
 
 Die **Lüftungsbedarf-Ampel** bewertet, wie dringend frische Luft gebraucht wird. Die optionale **Lüftungsampel** bewertet stattdessen, wie günstig das Lüften unter den gegenwärtigen Bedingungen ist. Gleiche Farben können darum Unterschiedliches bedeuten; beide Darstellungen greifen auf dieselbe Entscheidung zurück.

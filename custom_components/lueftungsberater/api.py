@@ -11,6 +11,7 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
+from homeassistant.util import dt as dt_util
 from homeassistant.core import (
     HomeAssistant,
     callback,
@@ -19,6 +20,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.instance_id import async_get as async_get_instance_id
 
+from .localization import display_formats
+from .language_packs import async_prepare_language, card_messages, message
 from .const import (
     RECORDER_RETENTION_DAYS,
     DATA_API_REGISTERED,
@@ -551,7 +554,7 @@ def _remote_instances(hass: HomeAssistant) -> list[dict[str, Any]]:
             continue
 
         for remote_instance in upstream:
-            source_name = str(remote_instance.get("name") or "Lüftungsassistent")
+            source_name = str(remote_instance.get("name") or message(hass.config.language, "ui_assistant_name"))
             display_name = (
                 entry.title
                 if len(upstream) == 1
@@ -562,7 +565,7 @@ def _remote_instances(hass: HomeAssistant) -> list[dict[str, Any]]:
                 rooms = []
             groups.append(
                 {
-                    "id": f"remote:{entry.entry_id}:{remote_instance.get('id', source_name)}",
+                    "id": f"remote:{entry.entry_id}:{remote_instance.get('id') or remote_instance.get('name') or 'Lüftungsassistent'}",
                     "name": display_name,
                     "available": True,
                     "remote": True,
@@ -578,6 +581,10 @@ def _remote_instances(hass: HomeAssistant) -> list[dict[str, Any]]:
         vol.Required("type"): "lueftungsberater/localize",
         vol.Required("language"): str,
         vol.Required("temperature_unit"): str,
+        vol.Optional("group_separator"): vol.In(("", ",", ".", " ", "\xa0", "\u202f", "’", "'", "٬")),
+        vol.Optional("decimal_separator"): vol.In((".", ",", "٫")),
+        vol.Optional("time_format"): vol.In(("12", "24")),
+        vol.Optional("display_time_zone"): vol.All(str, vol.Length(max=128)),
         vol.Required("recommendation_key"): str,
         vol.Required("reason_key"): str,
         vol.Optional("reason_args", default={}): dict,
@@ -593,7 +600,7 @@ async def websocket_localize(
     msg: dict[str, Any],
 ) -> None:
     """Render one semantic card-text bundle in the requesting UI language."""
-    language = str(msg["language"] or "en")
+    language = await async_prepare_language(hass, msg["language"])
     temperature_unit = str(msg["temperature_unit"] or hass.config.units.temperature_unit)
     recommendation_key = str(msg["recommendation_key"])
     reason_key = str(msg["reason_key"])
@@ -607,20 +614,34 @@ async def websocket_localize(
     )
     if night_key:
         night_args = await async_prepare_night_args(night_args)
-    connection.send_result(
-        msg["id"],
-        {
-            "recommendation": recommendation_text(recommendation_key, language),
-            "reason": reason_text(reason_key, reason_args, language, temperature_unit),
-            "duration": duration_text(duration_key, language),
-            "night": night_advice_text(
-                str(night_key) if isinstance(night_key, str) else None,
-                night_args,
-                language,
-                temperature_unit,
-            ),
-        },
-    )
+    display_zone = None
+    if night_key and msg.get("display_time_zone"):
+        try:
+            display_zone = await dt_util.async_get_time_zone(msg["display_time_zone"])
+        except (ValueError, KeyError, OSError):
+            pass  # Invalid/unknown profile zone: retain the source offset.
+    formatting = None
+    if "decimal_separator" in msg:
+        formatting = (msg.get("group_separator", ""), msg["decimal_separator"], msg.get("time_format", "24"))
+    token = display_formats.set(formatting)
+    try:
+        connection.send_result(
+            msg["id"],
+            {
+                "recommendation": recommendation_text(recommendation_key, language),
+                "reason": reason_text(reason_key, reason_args, language, temperature_unit),
+                "duration": duration_text(duration_key, language),
+                "night": night_advice_text(
+                    str(night_key) if isinstance(night_key, str) else None,
+                    night_args,
+                    language,
+                    temperature_unit,
+                    display_zone=display_zone,
+                ),
+            },
+        )
+    finally:
+        display_formats.reset(token)
 
 
 @callback
@@ -1002,16 +1023,26 @@ def websocket_history_room_info(hass, connection, msg) -> None:
     })
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): "lueftungsberater/language_pack", vol.Required("language"): str,
+})
+@websocket_api.async_response
+async def websocket_language_pack(hass, connection, msg):
+    language = await async_prepare_language(hass, msg["language"])
+    connection.send_result(msg["id"], {"language": language, "messages": card_messages(language)})
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): "lueftungsberater/history_recommendations", vol.Required("language"): str}
 )
-@callback
-def websocket_history_recommendations(hass, connection, msg) -> None:
+@websocket_api.async_response
+async def websocket_history_recommendations(hass, connection, msg) -> None:
     """Use the existing DE/EN/TR translations, not a second frontend map."""
     from .sensor import RECOMMENDATION_STATES
+    language = await async_prepare_language(hass, msg["language"])
     keys = (*RECOMMENDATION_STATES, "room_good", "room_watch", "room_need", "room_urgent", "room_keep_brief", "unknown", "window_state_unknown")
     connection.send_result(msg["id"], {
-        key: recommendation_text(key, msg["language"]) for key in keys
+        key: recommendation_text(key, language) for key in keys
     })
 
 
@@ -1086,6 +1117,7 @@ def async_register_api(hass: HomeAssistant) -> None:
     domain_data[DATA_API_REGISTERED] = True
     hass.http.register_view(LueftungsberaterSnapshotView())
     websocket_api.async_register_command(hass, websocket_localize)
+    websocket_api.async_register_command(hass, websocket_language_pack)
     websocket_api.async_register_command(hass, websocket_remote_overview)
     websocket_api.async_register_command(hass, websocket_history_enable)
     websocket_api.async_register_command(hass, websocket_history_rooms)

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
-const source=fs.readFileSync('custom_components/lueftungsberater/frontend/lueftungsberater-card.js','utf8');
+import { source } from "./card_source.mjs";
 class HTML {attachShadow(){this.shadowRoot={innerHTML:'',querySelector(){return null},querySelectorAll(){return []}};return this.shadowRoot;}dispatchEvent(){}}
 const ctx={console,HTMLElement:HTML,customElements:{get(){},define(){}},window:{customCards:[],confirm(){},localStorage:{getItem(){return null},setItem(){}},location:{pathname:'/'},addEventListener(){},removeEventListener(){}},navigator:{language:'de-DE'},document:{documentElement:{lang:'de'},createElement(){return {set textContent(v){this.value=String(v)},get innerHTML(){return this.value??''}}},head:{appendChild(){}}},setTimeout,clearTimeout,setInterval,clearInterval,Event:class{},CustomEvent:class{}};
 vm.createContext(ctx);

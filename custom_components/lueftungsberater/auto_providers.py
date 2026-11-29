@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field, replace
+from functools import partial
 from io import BytesIO
 import csv
 from datetime import datetime, timedelta, timezone, tzinfo
@@ -2197,7 +2198,43 @@ def _parse_nina_district_geometries(
     return result
 
 
+def _nina_bkg_matches(payload, location) -> set[str]:
+    """Check BKG geometries on an executor thread."""
+    features = payload.get("features") if isinstance(payload, dict) else None
+    matches: set[str] = set()
+    if isinstance(features, list):
+        for item in features:
+            if not isinstance(item, dict):
+                continue
+            props = item.get("properties") if isinstance(item.get("properties"), dict) else {}
+            code = None
+            for prop in ("ars", "ARS", "rs", "RS", "ags", "AGS"):
+                if props.get(prop) is not None:
+                    code = _nina_district_ars(props.get(prop))
+                    if code:
+                        break
+            geometry = item.get("geometry")
+            if code and isinstance(geometry, dict) and _geojson_contains_point(
+                geometry, location.latitude, location.longitude
+            ):
+                matches.add(code)
+    return matches
+
+
+def _nina_district_matches(districts, location) -> list[str]:
+    matches: set[str] = set()
+    for ars, geometry, bbox in districts:
+        if bbox is not None:
+            west, south, east, north = bbox
+            if not (west <= location.longitude <= east and south <= location.latitude <= north):
+                continue
+        if _geojson_contains_point(geometry, location.latitude, location.longitude):
+            matches.add(ars)
+    return sorted(matches)
+
+
 async def _resolve_nina_region_arses(
+    hass: HomeAssistant,
     session: aiohttp.ClientSession,
     location: EffectiveLocation,
     state: AutoProviderState,
@@ -2236,24 +2273,7 @@ async def _resolve_nina_region_arses(
                 "outputFormat": "application/json",
             },
         )
-        features = payload.get("features") if isinstance(payload, dict) else None
-        matches: set[str] = set()
-        if isinstance(features, list):
-            for item in features:
-                if not isinstance(item, dict):
-                    continue
-                props = item.get("properties") if isinstance(item.get("properties"), dict) else {}
-                code = None
-                for prop in ("ars", "ARS", "rs", "RS", "ags", "AGS"):
-                    if props.get(prop) is not None:
-                        code = _nina_district_ars(props.get(prop))
-                        if code:
-                            break
-                geometry = item.get("geometry")
-                if code and isinstance(geometry, dict) and _geojson_contains_point(
-                    geometry, location.latitude, location.longitude
-                ):
-                    matches.add(code)
+        matches = await hass.async_add_executor_job(_nina_bkg_matches, payload, location)
         if matches:
             result = sorted(matches)
             state.nina_region_key = key
@@ -2270,21 +2290,13 @@ async def _resolve_nina_region_arses(
         state.nina_districts_at, timedelta(days=1), now
     ):
         payload = await _get_json(session, _NINA_DISTRICT_GEOMETRIES)
-        districts = _parse_nina_district_geometries(payload)
+        districts = await hass.async_add_executor_job(_parse_nina_district_geometries, payload)
         if not districts:
             raise ValueError("NINA district geometry contains no usable districts")
         state.nina_districts = districts
         state.nina_districts_at = now
     assert state.nina_districts is not None
-    matches: set[str] = set()
-    for ars, geometry, bbox in state.nina_districts:
-        if bbox is not None:
-            west, south, east, north = bbox
-            if not (west <= location.longitude <= east and south <= location.latitude <= north):
-                continue
-        if _geojson_contains_point(geometry, location.latitude, location.longitude):
-            matches.add(ars)
-    result = sorted(matches)
+    result = await hass.async_add_executor_job(_nina_district_matches, state.nina_districts, location)
     if result:
         state.nina_region_key = key
         state.nina_region_arses = result
@@ -2294,12 +2306,13 @@ async def _resolve_nina_region_arses(
 
 
 async def _resolve_nina_region_ars(
+    hass: HomeAssistant,
     session: aiohttp.ClientSession,
     location: EffectiveLocation,
     state: AutoProviderState,
 ) -> str | None:
     """Compatibility helper returning the first exact district match."""
-    matches = await _resolve_nina_region_arses(session, location, state)
+    matches = await _resolve_nina_region_arses(hass, session, location, state)
     return matches[0] if matches else None
 
 
@@ -2332,11 +2345,12 @@ def _nina_source_from_item(item: dict[str, Any]) -> str:
 
 
 async def _nina_regional_candidates(
+    hass: HomeAssistant,
     session: aiohttp.ClientSession,
     location: EffectiveLocation,
     state: AutoProviderState,
 ) -> tuple[str, dict[str, tuple[str, str, Any]]] | None:
-    arses = await _resolve_nina_region_arses(session, location, state)
+    arses = await _resolve_nina_region_arses(hass, session, location, state)
     if not arses:
         return None
     responses = await asyncio.gather(
@@ -2497,6 +2511,7 @@ def _warning_times(effective, onset, expires, event_end=None):
 
 
 async def _fetch_nina_warnings(
+    hass: HomeAssistant,
     session: aiohttp.ClientSession,
     location: EffectiveLocation,
     state: AutoProviderState,
@@ -2517,7 +2532,7 @@ async def _fetch_nina_warnings(
     source_availability: dict[str, bool]
 
     try:
-        regional = await _nina_regional_candidates(session, location, state)
+        regional = await _nina_regional_candidates(hass, session, location, state)
     except Exception as exc:  # noqa: BLE001 - safe nationwide fallback below
         _LOGGER.debug("NINA regional prefilter unavailable; using nationwide fallback: %s", exc)
         regional = None
@@ -2531,6 +2546,7 @@ async def _fetch_nina_warnings(
         candidates, source_availability = await _nina_nationwide_candidates(session)
 
     detail_limit = asyncio.Semaphore(8)
+    geometry_limit = hass.data.setdefault(DOMAIN, {}).setdefault("nina_geometry_limit", asyncio.Semaphore(2))
 
     async def resolve(
         identifier: str, source: str, version: str
@@ -2559,19 +2575,24 @@ async def _fetch_nina_warnings(
             return None
         # The regional dashboard deliberately only narrows candidates. Exact
         # point-in-warning-polygon remains mandatory for every source.
-        if not _geojson_contains_point(geometry, location.latitude, location.longitude):
-            return None
-        if detail is None:
-            source_availability[source_key] = False
-            return None
-        if str(detail.get("status") or "Actual").lower() != "actual":
-            return None
-        try:
-            return _nina_record(identifier, detail, source=source, observed_at=now,
-                                lat=location.latitude, lon=location.longitude, geometry_verified=True)
-        except (ValueError, TypeError):
-            source_availability[source_key] = False
-            return None
+        async with geometry_limit:
+            if not await hass.async_add_executor_job(
+                _geojson_contains_point, geometry, location.latitude, location.longitude
+            ):
+                return None
+            if detail is None:
+                source_availability[source_key] = False
+                return None
+            if str(detail.get("status") or "Actual").lower() != "actual":
+                return None
+            try:
+                return await hass.async_add_executor_job(partial(
+                    _nina_record, identifier, detail, source=source, observed_at=now,
+                    lat=location.latitude, lon=location.longitude, geometry_verified=True,
+                ))
+            except (ValueError, TypeError):
+                source_availability[source_key] = False
+                return None
 
     records = await asyncio.gather(
         *(
@@ -2930,7 +2951,7 @@ async def _fetch_auto_warning(
 ) -> AutoWarningData:
     normalized = str(country or "").upper() or None
     if normalized == "DE":
-        result = await _fetch_nina_warnings(session, location, state)
+        result = await _fetch_nina_warnings(hass, session, location, state)
         result.coverage = "civil_and_weather"
         return result
     if normalized == "US":

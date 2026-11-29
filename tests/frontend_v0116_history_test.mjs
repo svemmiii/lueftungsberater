@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source=fs.readFileSync('custom_components/lueftungsberater/frontend/lueftungsberater-card.js','utf8');
+import { source } from "./card_source.mjs";
 const timers=new Map();let nextTimer=1;
 const fakeTimeout=(callback,delay)=>{const id=nextTimer++;timers.set(id,{callback,delay});return id;};
 const fakeClear=id=>timers.delete(id);
@@ -74,8 +73,8 @@ card.isConnected=true;
 card._refresh=async()=>{refreshed++;card._start=start;card._end=now+5000;card._cursor=card._end;card._render();};
 timers.delete(pending[0][0]); // browser removes a one-shot timer when it fires
 pending[0][1].callback();
-assert.equal(refreshed,1,'idle deadline returns to now by fetching fresh data');
-assert.equal(card._cursor,card._end);
+assert.equal(refreshed,0,'returning to live uses the latest loaded data without a Recorder query');
+assert.equal(card._cursor,null);
 assert.match(card.shadowRoot.innerHTML,/750 ppm/,'after five minutes the readout returns to current values');
 assert.match(card.shadowRoot.innerHTML,/Jetzt ·/);
 assert.equal(timers.size,0,'idle callback is one-shot and not rescheduled by render');

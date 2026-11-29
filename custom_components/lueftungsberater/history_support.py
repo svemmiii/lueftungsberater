@@ -16,36 +16,37 @@ from .air_sensors import HCHO_LIMITS, PM_LIMITS, VOC_MASS_LIMITS
 from .const import DOMAIN, SUBENTRY_TYPE_ROOM
 from .engine import CO2_GOOD_UPPER_PPM, RH_GOOD_LOWER, RH_GOOD_UPPER, temperature_need_limits
 from .providers import AIR_QUALITY_LIMITS
+from .language_packs import message
 
 _LOGGER = logging.getLogger(__name__)
 
 # UI-facing keys are deliberately an allowlist, never arbitrary state paths.
 # (label, unit, room-advisor attribute, source-advisor attribute)
 HISTORY_METRICS: dict[str, tuple[str, str, str, str | None]] = {
-    "co2_in": ("CO₂ innen", "ppm", "co2_ppm", "source_co2"),
-    "co2_out": ("CO₂ außen", "ppm", "outdoor_co2_ppm", "source_outdoor_co2"),
-    "temp_in": ("Temperatur innen", "°C", "temperature_inside", "source_temperature_inside"),
-    "temp_out": ("Temperatur außen", "°C", "temperature_outside", "source_temperature_outside"),
-    "humidity_in": ("Feuchte innen", "%", "humidity_inside", "source_humidity_inside"),
-    "humidity_out": ("Feuchte außen", "%", "humidity_outside", "source_humidity_outside"),
-    "target_temp": ("Solltemperatur", "°C", "target_temperature", "source_target_temperature"),
-    "surface_temp": ("Oberflächentemperatur", "°C", "surface_temperature", "source_surface_temperature"),
-    "surface_humidity": ("Oberflächenfeuchte", "%", "surface_relative_humidity", None),
-    "absolute_delta": ("Feuchtedifferenz", "g/m³", "absolute_humidity_difference", "source_absolute_humidity_difference"),
-    "absolute_in": ("Absolute Feuchte innen", "g/m³", "absolute_humidity_inside", "source_absolute_humidity_inside"),
-    "absolute_out": ("Absolute Feuchte außen", "g/m³", "absolute_humidity_outside", "source_absolute_humidity_outside"),
-    "pm25_in": ("PM2,5 innen", "µg/m³", "indoor_air_quality_values.pm2_5", "source_pm25_inside"),
-    "pm25_out": ("PM2,5 außen", "µg/m³", "air_quality_values.pm2_5", "source_pm25_outside"),
-    "pm10_in": ("PM10 innen", "µg/m³", "indoor_air_quality_values.pm10", "source_pm10_inside"),
-    "pm10_out": ("PM10 außen", "µg/m³", "air_quality_values.pm10", "source_pm10_outside"),
-    "no2_in": ("NO₂ innen", "µg/m³", "indoor_air_quality_values.no2", "source_no2_inside"),
-    "no2_out": ("NO₂ außen", "µg/m³", "air_quality_values.no2", "source_no2_outside"),
-    "o3_out": ("Ozon außen", "µg/m³", "air_quality_values.o3", "source_o3_outside"),
-    "voc_in": ("TVOC innen", "µg/m³", "indoor_air_quality_values.voc", "source_voc_inside"),
-    "voc_out": ("TVOC außen", "µg/m³", "air_quality_values.voc", "source_voc_outside"),
-    "hcho_in": ("Formaldehyd innen", "mg/m³", "indoor_air_quality_values.formaldehyde", "source_formaldehyde_inside"),
-    "wind_out": ("Wind außen", "km/h", "wind_speed_kmh", "source_wind_outside"),
-    "gust_out": ("Böen außen", "km/h", "wind_gust_kmh", "source_gust_outside"),
+    "co2_in": ("ui_history_metric_co2_in", "ppm", "co2_ppm", "source_co2"),
+    "co2_out": ("ui_history_metric_co2_out", "ppm", "outdoor_co2_ppm", "source_outdoor_co2"),
+    "temp_in": ("ui_history_metric_temp_in", "°C", "temperature_inside", "source_temperature_inside"),
+    "temp_out": ("ui_history_metric_temp_out", "°C", "temperature_outside", "source_temperature_outside"),
+    "humidity_in": ("ui_history_metric_humidity_in", "%", "humidity_inside", "source_humidity_inside"),
+    "humidity_out": ("ui_history_metric_humidity_out", "%", "humidity_outside", "source_humidity_outside"),
+    "target_temp": ("ui_history_metric_target_temp", "°C", "target_temperature", "source_target_temperature"),
+    "surface_temp": ("ui_history_metric_surface_temp", "°C", "surface_temperature", "source_surface_temperature"),
+    "surface_humidity": ("ui_history_metric_surface_humidity", "%", "surface_relative_humidity", None),
+    "absolute_delta": ("ui_history_metric_absolute_delta", "g/m³", "absolute_humidity_difference", "source_absolute_humidity_difference"),
+    "absolute_in": ("ui_history_metric_absolute_in", "g/m³", "absolute_humidity_inside", "source_absolute_humidity_inside"),
+    "absolute_out": ("ui_history_metric_absolute_out", "g/m³", "absolute_humidity_outside", "source_absolute_humidity_outside"),
+    "pm25_in": ("ui_history_metric_pm25_in", "µg/m³", "indoor_air_quality_values.pm2_5", "source_pm25_inside"),
+    "pm25_out": ("ui_history_metric_pm25_out", "µg/m³", "air_quality_values.pm2_5", "source_pm25_outside"),
+    "pm10_in": ("ui_history_metric_pm10_in", "µg/m³", "indoor_air_quality_values.pm10", "source_pm10_inside"),
+    "pm10_out": ("ui_history_metric_pm10_out", "µg/m³", "air_quality_values.pm10", "source_pm10_outside"),
+    "no2_in": ("ui_history_metric_no2_in", "µg/m³", "indoor_air_quality_values.no2", "source_no2_inside"),
+    "no2_out": ("ui_history_metric_no2_out", "µg/m³", "air_quality_values.no2", "source_no2_outside"),
+    "o3_out": ("ui_history_metric_o3_out", "µg/m³", "air_quality_values.o3", "source_o3_outside"),
+    "voc_in": ("ui_history_metric_voc_in", "µg/m³", "indoor_air_quality_values.voc", "source_voc_inside"),
+    "voc_out": ("ui_history_metric_voc_out", "µg/m³", "air_quality_values.voc", "source_voc_outside"),
+    "hcho_in": ("ui_history_metric_hcho_in", "mg/m³", "indoor_air_quality_values.formaldehyde", "source_formaldehyde_inside"),
+    "wind_out": ("ui_history_metric_wind_out", "km/h", "wind_speed_kmh", "source_wind_outside"),
+    "gust_out": ("ui_history_metric_gust_out", "km/h", "wind_gust_kmh", "source_gust_outside"),
 }
 
 
@@ -220,7 +221,7 @@ def allowed_metric(advisor_attributes: dict, metric: str) -> bool:
     return advisor_attributes.get(value_path) is not None
 
 
-def configured_metrics(attrs: dict, states=None) -> list[dict[str, Any]]:
+def configured_metrics(attrs: dict, states=None, language="en") -> list[dict[str, Any]]:
     target = finite_value(attrs.get("target_temperature"))
     result = []
     measured_units = attrs.get("_history_metric_units") or {}
@@ -256,7 +257,7 @@ def configured_metrics(attrs: dict, states=None) -> list[dict[str, Any]]:
             for bound in ("low", "high"):
                 if limit[bound] is not None:
                     limit[bound] = limit[bound] * 1.8 + 32.0
-        result.append({"key": key, "label": label, "unit": unit,
+        result.append({"key": key, "label": message(language, label, fallback=key), "unit": unit,
                        "source": source,
                        "low": limit["low"], "high": limit["high"]})
     return result

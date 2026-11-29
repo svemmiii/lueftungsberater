@@ -64,6 +64,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "pytest-homeassistant-custom-component==0.13.363" ruff
 
+      - name: Validate language packs and fallback
+        run: |
+          python tools/validate_translations.py
+          python tools/build_card_fallback.py --check
+
       - name: Ruff critical checks
         run: |
           ruff check custom_components/lueftungsberater tests --select F,E9
