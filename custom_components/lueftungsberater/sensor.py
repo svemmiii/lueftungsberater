@@ -25,10 +25,8 @@ from .const import (
     CONF_INDOOR_VOC,
     CONF_INDOOR_NO2,
     CONF_INDOOR_FORMALDEHYDE,
-    CONF_MANUAL_OUTDOOR,
     CONF_SURFACE_TEMP,
     CONF_NINA_STATUS,
-    CONF_OUTDOOR_CO2,
     CONF_WEATHER_DANGER,
     CONF_WEATHER_REASON,
     CONF_WINDOWS,
@@ -752,14 +750,7 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "source_voc_inside": self.subentry.data.get(CONF_INDOOR_VOC),
             "source_no2_inside": self.subentry.data.get(CONF_INDOOR_NO2),
             "source_formaldehyde_inside": self.subentry.data.get(CONF_INDOOR_FORMALDEHYDE),
-            "source_outdoor_co2": (
-                (
-                    (self.entry.data.get(CONF_MANUAL_OUTDOOR) or {}).get(CONF_OUTDOOR_CO2)
-                    if isinstance(self.entry.data.get(CONF_MANUAL_OUTDOOR), dict)
-                    else self.entry.data.get(CONF_OUTDOOR_CO2)
-                )
-                or weather.outdoor_co2_source
-            ),
+            "source_outdoor_co2": values.get("source_outdoor_co2"),
             "source_pm25_outside": weather.air_quality_sources.get("pm2_5"),
             "source_pm10_outside": weather.air_quality_sources.get("pm10"),
             "source_voc_outside": (

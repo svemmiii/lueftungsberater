@@ -6,19 +6,18 @@
 
 - Home Assistant **2026.6.0 oder neuer**
 - Für jeden Raum ein Sensor für **Innentemperatur** und **relative Luftfeuchtigkeit**
-- Optional HACS (empfohlener Installationsweg), CO₂-Sensor, Fenster-/Türkontakte, Thermostat, Oberflächentemperatur- und weitere Luftsensoren
+- Optional CO₂-Sensor, Fenster-/Türkontakte, Thermostat, Oberflächentemperatur- und weitere Luftsensoren
 
 Ein separater Wetterdienst oder eine Warnintegration ist für den Standardstart nicht nötig, sofern für deinen Standort automatische Quellen unterstützt werden. Außerhalb der abgedeckten Warnregionen funktioniert die normale Lüftungsberatung trotzdem weiter.
 
-## Installation mit HACS
+## Installation aus dem Community-Katalog
 
-1. Öffne HACS.
-2. Wähle **⋮ → Custom repositories**.
-3. Trage `https://github.com/svemmiii/lueftungsberater` ein und wähle **Integration**.
-4. Installiere Lüftungsassistent und starte Home Assistant neu.
-5. Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen → Lüftungsassistent**.
+1. Öffne in Home Assistant ab **2026.11** den **Marketplace** unter **Einstellungen**. Auf **2026.6 bis 2026.10** öffnest du das eingerichtete **HACS**.
+2. Suche nach **Lüftungsassistent** und öffne den Katalogeintrag. [Direkt in meinem Home Assistant öffnen](https://my.home-assistant.io/redirect/hacs_repository/?owner=svemmiii&repository=lueftungsberater&category=integration)
+3. Installiere die Integration und starte Home Assistant neu.
+4. Wähle **Einstellungen → Geräte & Dienste → Integration hinzufügen → Lüftungsassistent**.
 
-Falls HACS vor der Installation kein eigenes Symbol anzeigt, kann das ein Darstellungsproblem sein. Die Integration bringt eigene lokale Branding-Dateien mit.
+Das Repository ist im gemeinsamen Community-Katalog gelistet. [Marketplace](https://www.home-assistant.io/integrations/marketplace/) · [HACS-Katalog](https://github.com/hacs/default/blob/master/integration)
 
 ## Ersten Assistenten einrichten
 
@@ -29,6 +28,8 @@ Beim Anlegen der lokalen Installation legst du zunächst die gemeinsamen Einstel
 - **Ampel:** Lüftungsbedarf oder Lüftungsampel. Die Entscheidung selbst ist für beide identisch; nur die Blickrichtung der Anzeige ändert sich.
 - **Zusätzliche Außensensoren:** Beispielsweise Temperatur, Feuchte, Schadstoffe oder CO₂ direkt am Gebäude.
 - **Benachrichtigungen:** Optional eine `notify`-Entity und die gewünschten Ereignisse.
+
+Beim Umbenennen reicht es, den Namen zu ändern und zu speichern. Wurde eine früher gewählte Warnintegration entfernt, bereinigt die automatische Warnquellenauswahl die ungenutzte Referenz beim Speichern. Bei manueller oder kombinierter Auswahl zeigt der Dialog an, dass eine neue Warnquelle gewählt werden muss. Ein vorübergehend entladener Eintrag behält seine Zuordnung.
 
 Wenn ein eigener Außensensor ausfällt, kann für einzelne Werte eine gültige Wetterquelle einspringen. Die Raumkarte kennzeichnet diesen Fallback am jeweiligen Wert.
 
@@ -57,7 +58,7 @@ Die Anzeige einer roten Lüftungsempfehlung allein löst nicht automatisch eine 
 ## Bereits installierte Version aktualisieren
 
 1. Erstelle ein **Home-Assistant-Backup**.
-2. Aktualisiere die Integration über HACS beziehungsweise ersetze die Integrationsdateien entsprechend deiner Installationsart.
+2. Aktualisiere die Integration über Marketplace oder HACS beziehungsweise ersetze die Integrationsdateien entsprechend deiner Installationsart.
 3. **Entferne nicht erst die vorhandene Integration:** Dadurch könntest du bestehende Zuordnungen verlieren.
 4. Starte Home Assistant neu.
 5. Kontrolliere Räume, Sensorquellen, Dashboard-Karten und das Protokoll.

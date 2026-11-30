@@ -1,4 +1,4 @@
-import LB_ENGLISH from "./english.js?v=0.12.1";
+import LB_ENGLISH from "./english.js?v=0.12.2";
 const LB_NNBSP = "\u202F";
 
 // View configuration is local to a Lovelace card. It never enters the advisor engine.
@@ -1372,6 +1372,17 @@ class LueftungsberaterCard extends HTMLElement {
       const text = found.index ? lbT(this._hass, "metric.index_value", {value: this._fmt(found.value)}) : this._valueUnit(this._fmt(found.value), found.unit);
       return this._metric(text, a[source], lbT(this._hass, "history_open"));
     };
+    const outdoorCo2 = () => {
+      const source = a.source_outdoor_co2;
+      const value = locValue(a.outdoor_co2_ppm, "ppm", source);
+      if (this._fmt(a.outdoor_co2_ppm) === null) return value;
+      let label;
+      if (source === "cams_air_quality_model") label = lbT(this._hass, "co2.source_model");
+      else if (typeof source === "string" && /^(?:sensor|number|input_number)\./.test(source)) {
+        label = lbT(this._hass, "co2.source_local");
+      }
+      return label ? value + ' <small class="key">(' + lbEscape(label) + ')</small>' : value;
+    };
     const values = {
       // Historical close time is not the current airing. Do not display
       // "yesterday" while the contact is still open, even after 48 hours.
@@ -1404,7 +1415,7 @@ class LueftungsberaterCard extends HTMLElement {
         : this._metric(this._valueUnit(this._fmt(a.co2_ppm,0),"ppm")
           + (a.co2_data_status === "grace" ? ` · ${lbT(this._hass,"co2.grace")}` : ""),
           a.source_co2,lbT(this._hass,"co2.history")),
-      co2_out: locValue(a.outdoor_co2_ppm,"ppm",a.source_outdoor_co2),
+      co2_out: outdoorCo2(),
       surface_temp: locValue(this._displayTemperature(a.surface_temperature,tempUnit),tempUnit,a.source_surface_temperature),
       surface_humidity: locValue(a.surface_relative_humidity,"%",a.source_surface_temperature),
       mold_risk: !lbHasValue(a.surface_temperature) || !lbHasValue(a.surface_relative_humidity)
@@ -3167,8 +3178,10 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     this._cursor = Math.max(this._start, timestamp);
     clearTimeout(this._cursorIdleTimer);
     this._cursorIdleTimer = setTimeout(() => {
+      // While the native selector owns focus, the in-place update is enough.
+      // A deferred full render on blur would remove the next clicked button.
       this._returnLive();
-      this._render();
+      if (!this.shadowRoot?.activeElement?.matches?.("[data-range]")) this._render();
     }, 5 * 60 * 1000);
   }
   _source() {return this._hass?.states?.[this._config?.entity];}

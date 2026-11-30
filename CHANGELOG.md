@@ -1,5 +1,13 @@
 # Änderungen
 
+## v0.12.2
+
+- Fehlende, unplausible und abgelaufene CAMS-Werte werden einzeln erkannt. Gültige Messgrößen und ihre originalen Zeitstempel bleiben bei Teilausfällen nutzbar. Für eine zusammenhängende Teillücke gibt es höchstens einen zusätzlichen gebündelten Abruf.
+- Die Diagnose zeigt Quelle und Alter des verwendeten Außen-CO₂-Werts, die letzte Antwort pro Modellgröße sowie Modelllauf und Vorhersagehorizont. Ein eigener Außenfühler erhält bei seiner Rückkehr wieder Vorrang. Die Karte ordnet auch den Ersatzwert der tatsächlich verwendeten Quelle zu.
+- Eine verwaiste Warnquellen-Zuordnung blockiert im Automatikmodus keine Namensänderung mehr. Manuell oder kombiniert konfigurierte Quellen lassen sich gezielt ersetzen. Das Einrichtungsformular und Benachrichtigungen vertragen einen fehlenden Profilsprachspeicher.
+- Die Historienkarte kehrt nach fünf Minuten direkt zur Live-Anzeige zurück. Auch bei fokussierter Zeitraumwahl reagiert der anschließende Klick auf die Einzelwerte.
+- Deutsche und englische README mit echten Dashboard-Beispielen, direktem Kataloglink und Installation über Marketplace oder HACS.
+
 Hier stehen die **zusammengefassten Änderungen pro Version**, nicht einzelne interne Testläufe oder unfertige Zwischenstände. Für ältere tatsächlich veröffentlichte Fassungen ist die [GitHub-Releaseübersicht](https://github.com/svemmiii/lueftungsberater/releases) die maßgebliche Quelle.
 
 ## v0.12.1 – Stand zur Prüfung · 29. November 2026

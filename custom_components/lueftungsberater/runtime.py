@@ -490,6 +490,16 @@ def _indoor_air_quality_values(
     }
 
 
+def outdoor_co2_reading(hass, entry, weather):
+    """Return the chosen ppm value and its matching source as one decision."""
+    local = _manual_outdoor_entity(entry, CONF_OUTDOOR_CO2)
+    value = state_number(hass, local, minimum=250.0, maximum=1_000_000.0).value
+    if value is not None:
+        return value, local
+    model = _plausible_co2(getattr(weather, "outdoor_co2_ppm", None))
+    return model, getattr(weather, "outdoor_co2_source", None) if model is not None else None
+
+
 def _room_values(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -500,12 +510,7 @@ def _room_values(
     windows = subentry.data.get(CONF_WINDOWS, []) or []
     has_windows = bool(windows)
     co2_ppm, window_open = room_co2_window_values(hass, entry, subentry)
-    manual_outdoor_co2 = _plausible_co2(
-        state_number(
-            hass, _manual_outdoor_entity(entry, CONF_OUTDOOR_CO2),
-            minimum=250.0, maximum=1_000_000.0,
-        ).value
-    )
+    outdoor_co2, outdoor_source = outdoor_co2_reading(hass, entry, weather)
 
     values = {
         # All temperatures exposed by this snapshot are Celsius. The frontend
@@ -526,11 +531,8 @@ def _room_values(
         "air_quality_measurement_type": weather.air_quality_measurement_type,
         "air_quality_values": dict(weather.air_quality_values),
         "co2_ppm": co2_ppm,
-        "outdoor_co2_ppm": (
-            manual_outdoor_co2
-            if manual_outdoor_co2 is not None
-            else _plausible_co2(weather.outdoor_co2_ppm)
-        ),
+        "source_outdoor_co2": outdoor_source,
+        "outdoor_co2_ppm": outdoor_co2,
         "surface_temperature": _temperature_state_celsius(
             hass, subentry.data.get(CONF_SURFACE_TEMP)
         ),

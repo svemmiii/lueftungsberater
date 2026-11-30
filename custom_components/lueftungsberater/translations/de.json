@@ -245,6 +245,7 @@
       "admin_required": "Der verwendete Home-Assistant-Benutzer benötigt Administratorrechte für die Remote-Verbindung.",
       "duplicate_remote": "Diese Tailscale-Gegenstelle ist bereits als Remote-Verbindung eingerichtet.",
       "manual_weather_required": "Bei manueller Wetterquelle muss eine eigene weather.*-Entity gewählt werden.",
+      "warning_source_missing": "Die zuvor ausgewählte Warnquelle ist nicht mehr verfügbar. Wähle eine vorhandene Warnintegration oder wechsle zur automatischen Auswahl.",
       "manual_warning_required": "Bei eigener/zusätzlicher Warnquelle muss eine Warninstanz gewählt werden."
     },
     "abort": {
@@ -1084,6 +1085,8 @@
     "ui_editor_labels": "Name (optional)",
     "ui_editor_icon": "Symbol (optional)",
     "ui_editor_empty_fields": "Für diesen Bereich sind keine Messwerte eingerichtet.",
+    "ui_co2_source_model": "CAMS-Modell",
+    "ui_co2_source_local": "eigener Sensor",
     "ui_metric_unavailable": "Nicht verfügbar",
     "ui_metric_not_assessable": "Nicht bewertbar",
     "ui_remote_offline": "Verbindung unterbrochen",

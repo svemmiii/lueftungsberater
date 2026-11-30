@@ -398,13 +398,21 @@ async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(h
     config.add_to_hass(hass)
     config._async_set_state(hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
     coordinator = LueftungsberaterOutsideCoordinator(hass, config)
+    from custom_components.lueftungsberater.air_model import META_URL
+    retry = AsyncMock(side_effect=[{}, payload(NOW + timedelta(minutes=1))])
+    metadata = AsyncMock(return_value={})
+    async def route(session, url, **kwargs):
+        if url == META_URL:
+            return await metadata()
+        return await retry(session, url, **kwargs)
+
     with (
         patch.object(auto_polling, "async_get_clientsession", return_value=object()),
         patch.object(auto_polling, "coordinate_country", return_value="DE"),
         patch.object(ap, "_fetch_dwd_observations", AsyncMock(return_value=([], []))),
         patch.object(ap, "_fetch_uba_air_quality", AsyncMock(return_value=({}, {}))),
         patch.object(ap, "_fetch_coordinate_air_quality", AsyncMock(return_value=({}, {}, 442))),
-        patch.object(ap, "_get_json", AsyncMock(side_effect=[{}, payload(NOW + timedelta(minutes=1))])) as retry,
+        patch.object(ap, "_get_json", route),
         patch.object(coordinator, "_candidate_location", return_value=LOCATION),
         patch("custom_components.lueftungsberater.outside.warning_assessment", return_value=WarningAssessment()),
         patch("custom_components.lueftungsberater.outside.async_apply_persistent_safety_state", AsyncMock()),
@@ -415,9 +423,19 @@ async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(h
             assert coordinator._forecast_retry_at == NOW + timedelta(minutes=1)
             for _ in range(10):
                 coordinator._schedule_forecast_retry()
-            freezer.tick(timedelta(seconds=61))
-            async_fire_time_changed(hass, ap.dt_util.utcnow())
-            await hass.async_block_till_done()
+            # HA's block_till_done intentionally omits config-entry background
+            # tasks. Observe the real publication rather than racing its executor.
+            published = asyncio.Event()
+            def observe_forecast():
+                if coordinator.data.weather.forecast_data_status == "fresh":
+                    published.set()
+            unsubscribe = coordinator.async_add_listener(observe_forecast)
+            try:
+                freezer.tick(timedelta(seconds=61))
+                async_fire_time_changed(hass, ap.dt_util.utcnow())
+                await asyncio.wait_for(published.wait(), timeout=5)
+            finally:
+                unsubscribe()
             assert coordinator.data.weather.forecast_data_status == "fresh"
             assert retry.await_count == 2
         finally:
@@ -427,6 +445,7 @@ async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(h
         async_fire_time_changed(hass, ap.dt_util.utcnow())
         await hass.async_block_till_done()
         assert retry.await_count == 2
+        assert metadata.await_count == 1
 
 
 @pytest.mark.parametrize("status", ["fresh", "stale", "unavailable"])

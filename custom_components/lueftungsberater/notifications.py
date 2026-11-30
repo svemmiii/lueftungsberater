@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .language_packs import async_prepare_language, message
+from .language_packs import async_prepare_language, async_profile_language, message
 from .const import (
     CONF_NOTIFY_TARGET,
     CONF_NOTIFY_TRIGGERS,
@@ -71,8 +71,6 @@ def _message(language: str | None, room: str, trigger: str) -> tuple[str, str]:
 
 async def _target_languages(hass: HomeAssistant, target: str) -> dict[str, list[str]]:
     """Resolve only official mobile-app ownership and notify-group membership."""
-    from homeassistant.components.frontend.storage import async_user_store
-
     system = hass.config.language
     registry = er.async_get(hass)
     recipients = {}
@@ -99,10 +97,8 @@ async def _target_languages(hass: HomeAssistant, target: str) -> dict[str, list[
             user_id = device_entry.data.get("user_id") if device_entry and device_entry.domain == "mobile_app" else None
             if isinstance(user_id, str) and user_id:
                 if user_id not in user_languages:
-                    store = await async_user_store(hass, user_id)
-                    prefs = store.data.get("language")
-                    user_languages[user_id] = prefs.get("language") if isinstance(prefs, dict) else None
-                language = user_languages[user_id] or system
+                    user_languages[user_id] = await async_profile_language(hass, user_id)
+                language = user_languages[user_id]
         code = await async_prepare_language(hass, language)
         recipients.setdefault(code, []).append(entity_id)
     if len(recipients) == 1:

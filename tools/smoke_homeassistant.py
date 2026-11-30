@@ -46,7 +46,8 @@ async def run(folder: str, isolated_network: bool):
             if inspect.isawaitable(aborted):
                 await aborted
             entry = ConfigEntry(version=1, minor_version=15, domain=domain, title="Fixture", options={},
-                                data={"entry_kind": "local", "weather_source_mode": "manual", "warning_source_mode": "manual"},
+                                data={"entry_kind": "local", "weather_source_mode": "manual", "weather_entity": "weather.fixture",
+                                      "warning_source_mode": "manual", "warning_source": "removed_warning_source"},
                                 source="user", unique_id=None, subentries_data=[], discovery_keys=MappingProxyType({}))
             await hass.config_entries.async_add(entry)
             assert entry.minor_version == 16 and entry.state == ConfigEntryState.LOADED
@@ -56,8 +57,23 @@ async def run(folder: str, isolated_network: bool):
                 assert card_messages(language)["editor_compact"]
                 flow_text = await translation.async_get_translations(hass, language, "config", {domain})
                 assert any(key.endswith("advanced_warnings.name") for key in flow_text)
+            from custom_components.lueftungsberater.const import (
+                CONF_INSTANCE_NAME, CONF_WARNING_SOURCE_MODE, CONF_WARNING_SOURCE, CONF_WEATHER,
+                CONF_WEATHER_SOURCE_MODE, WEATHER_SOURCE_MANUAL, WARNING_SOURCE_AUTO, WARNING_SOURCE_NONE,
+            )
+            edit = await hass.config_entries.flow.async_init(
+                domain, context={"source": "reconfigure", "entry_id": entry.entry_id})
+            assert edit["errors"] == {"base": "warning_source_missing"}
+            # Unload before choosing automatic warning feeds in the isolated smoke environment.
             assert await hass.config_entries.async_unload(entry.entry_id)
-            print(f"PASS Home Assistant {__version__}: menu, local form, entry migration 1.15 -> 1.16, setup, three catalogs, unload.")
+            result = await hass.config_entries.flow.async_configure(edit["flow_id"], {
+                CONF_INSTANCE_NAME: "Renamed", "general": {CONF_WARNING_SOURCE_MODE: WARNING_SOURCE_AUTO,
+                    CONF_WARNING_SOURCE: WARNING_SOURCE_NONE, CONF_WEATHER_SOURCE_MODE: WEATHER_SOURCE_MANUAL,
+                    CONF_WEATHER: "weather.fixture"}})
+            assert result["reason"] == "reconfigure_successful" and entry.title == "Renamed"
+            assert entry.data[CONF_WARNING_SOURCE] == WARNING_SOURCE_NONE and entry.data[CONF_WEATHER] == "weather.fixture"
+            print(f"PASS Home Assistant {__version__}: menu, local form, migration 1.15 -> 1.16, setup, "
+                  "three catalogs, missing warning prompt, unload and reconfigure.")
         finally:
             await hass.async_stop()
 

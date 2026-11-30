@@ -245,6 +245,7 @@
       "admin_required": "Bu uzak bağlantıda kullanılan Home Assistant kullanıcısının yönetici olması gerekir.",
       "duplicate_remote": "Bu Tailscale hedefi zaten uzak bağlantı olarak yapılandırılmış.",
       "manual_weather_required": "Manuel hava durumu seçildiğinde bir weather.* varlığı seçilmelidir.",
+      "warning_source_missing": "Daha önce seçilen uyarı kaynağı artık kullanılamıyor. Yüklü bir uyarı entegrasyonu seçin veya otomatik seçime geçin.",
       "manual_warning_required": "Manuel/ek uyarılar seçildiğinde bir uyarı örneği seçilmelidir."
     },
     "abort": {
@@ -1084,6 +1085,8 @@
     "ui_editor_labels": "Başlık (isteğe bağlı)",
     "ui_editor_icon": "Simge (isteğe bağlı)",
     "ui_editor_empty_fields": "Bu bölümde tanımlı ölçüm yok.",
+    "ui_co2_source_model": "CAMS modeli",
+    "ui_co2_source_local": "yerel sensör",
     "ui_metric_unavailable": "Kullanılamıyor",
     "ui_metric_not_assessable": "Değerlendirilemiyor",
     "ui_remote_offline": "Bağlantı kesildi",

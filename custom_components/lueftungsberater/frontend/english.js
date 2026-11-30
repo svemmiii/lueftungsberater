@@ -15,6 +15,8 @@ export default {
   "co2_high": "high",
   "co2_history": "Open CO₂ history",
   "co2_open": "Open CO₂ sensor",
+  "co2_source_local": "local sensor",
+  "co2_source_model": "CAMS model",
   "co2_status_history": "Open CO₂ assessment history",
   "co2_unavailable": "CO₂ sensor unavailable · assessment temporarily continues without CO₂",
   "co2_unknown": "unknown",

@@ -4,6 +4,14 @@
 
 # Lüftungsassistent
 
+**Deutsch** · [English](README.en.md)
+
+[![Community catalog](https://img.shields.io/badge/HACS-listed-41BDF5)](https://github.com/hacs/default/blob/master/integration)
+[![GitHub release](https://img.shields.io/github/v/release/svemmiii/lueftungsberater?include_prereleases)](https://github.com/svemmiii/lueftungsberater/releases)
+![Home Assistant 2026.6.0+](https://img.shields.io/badge/Home_Assistant-2026.6.0%2B-18BCF2)
+[![License MIT](https://img.shields.io/github/license/svemmiii/lueftungsberater)](LICENSE)
+![Alpha](https://img.shields.io/badge/Status-Alpha-orange)
+
 **Wissen, wann Lüften sinnvoll ist – und wann das Fenster besser geschlossen bleibt.**
 
 Lüftungsassistent ist eine Integration für **Home Assistant**. Sie verbindet die Messwerte deiner Räume mit Wetter, Außenluftqualität und amtlichen Warnungen und macht daraus verständliche Empfehlungen. Statt starrer Zeitpläne berücksichtigt sie, was gerade drinnen und draußen passiert.
@@ -11,7 +19,7 @@ Lüftungsassistent ist eine Integration für **Home Assistant**. Sie verbindet d
 > [!IMPORTANT]
 > **Alpha-Version:** Das Projekt wird weiterentwickelt und ist noch nicht in jeder Geräte- und Warnquellenkombination getestet. Die Empfehlungen ersetzen weder amtliche Warnungen noch die eigene Einschätzung vor Ort.
 
-**Voraussetzungen:** Home Assistant **2026.6.0 oder neuer** · HACS für die empfohlene Installation · je Raum ein Temperatur- und ein Luftfeuchtesensor
+**Voraussetzungen:** Home Assistant **2026.6.0 oder neuer** · Marketplace oder HACS für die empfohlene Installation · je Raum ein Temperatur- und ein Luftfeuchtesensor
 
 ## Auf einen Blick
 
@@ -33,15 +41,17 @@ In der **Raumansicht** kann eine erfolglose Feuchtelüftung **Grün mit Schließ
 
 ## In wenigen Schritten starten
 
-1. Öffne **HACS** in Home Assistant.
-2. Füge unter **⋮ → Custom repositories** das Repository `https://github.com/svemmiii/lueftungsberater` als Typ **Integration** hinzu.
+Der Lüftungsassistent ist im offiziellen HACS-Community-Katalog gelistet. Du musst das Repository nicht manuell hinzufügen.
+
+1. Öffne ab Home Assistant **2026.11** den **Marketplace** unter **Einstellungen**. Mit **2026.6 bis 2026.10** öffnest du **HACS**.
+2. Suche nach **Lüftungsassistent** oder öffne den [Katalogeintrag direkt in deinem Home Assistant](https://my.home-assistant.io/redirect/hacs_repository/?owner=svemmiii&repository=lueftungsberater&category=integration).
 3. Installiere **Lüftungsassistent** und starte Home Assistant neu.
 4. Öffne **Einstellungen → Geräte & Dienste → Integration hinzufügen** und wähle **Lüftungsassistent**.
 5. Lass Wetter und Warnungen zunächst auf **Automatisch**, wenn du keine eigenen Quellen verwenden möchtest.
 6. Lege deinen ersten Raum an und wähle Temperatur- und Feuchtesensor aus.
 7. Füge im Dashboard die Karte **Lüftungsassistent – Raum** oder **Lüftungsassistent – Übersicht** hinzu.
 
-Alles Weitere – von eigenen Warnquellen über Fensterkontakte bis zu Benachrichtigungen – lässt sich später ergänzen. Wenn bereits eine Installation vorhanden ist, **aktualisiere sie, statt sie zu löschen**. Vor einem Update empfiehlt sich ein Home-Assistant-Backup.
+Alles Weitere – von eigenen Warnquellen über Fensterkontakte bis zu Benachrichtigungen – lässt sich später ergänzen. Wenn bereits eine Installation vorhanden ist, **aktualisiere sie regulär über Marketplace oder HACS, statt sie zu löschen**. Vor einem Update empfiehlt sich ein Home-Assistant-Backup.
 
 [**Einrichtung und Optionen im Detail →**](docs/EINRICHTUNG.md)
 
@@ -58,7 +68,7 @@ Beide Ansichten greifen auf dieselbe intelligente Entscheidung zurück, aber die
 
 Gelb signalisiert in der Raumluft-Ampel einen Hinweis oder eine Lüftungsmöglichkeit, in der Lüftungsampel eingeschränkte Außenbedingungen. Fehlende Sensordaten bleiben in den Hinweisen gelb gekennzeichnet, auch wenn ein optionaler Fensterkontakt ausfällt. Beide Ansichten zeigen amtliche Sperren gesondert an.
 
-Beide Darstellungen verwenden dieselbe Entscheidungslogik. Die Raumkarte erklärt zusätzlich, **warum** sie etwas empfiehlt. Eine echte Sicherheitssperre wird getrennt mit einem **🔒** angezeigt und hat Vorrang vor normalen Lüftungsempfehlungen.
+Beide Darstellungen verwenden dieselbe Entscheidungslogik. Die Raumkarte erklärt zusätzlich, **warum** sie etwas empfiehlt. Eine echte Sicherheitssperre wird in Weiß mit einem **🔒** angezeigt und hat Vorrang vor normalen Lüftungsempfehlungen.
 
 [**Mehr zur Entscheidungslogik →**](docs/FUNKTIONEN.md)
 
@@ -68,11 +78,24 @@ Eine passende amtliche Warnung mit **eindeutig angekündigten Böen ab 90 km/h**
 
 **Wichtig:** Starke *gemessene* Windböen ohne passende amtliche Meldung beeinflussen die normale Wetterbewertung, erzeugen aber nicht automatisch denselben amtlichen Hardlock. Eine Warnfarbe allein bedeutet ebenfalls noch keine absolute Fenstersperre. Bei fehlender Warnabdeckung wird keine Entwarnung vorgetäuscht.
 
+Jede angezeigte amtliche Warnung macht kenntlich, ob sie eine Sicherheitssperre auslöst, erst später auslösen kann, keine Sperre verursacht oder nicht eindeutig bewertet werden kann. Rein informative Warnungen werden bei aktivierter entsprechender Einstellung angezeigt.
+
 Automatische amtliche Quellen hängen vom Land ab: In Deutschland ist unter anderem NINA eingebunden, in weiteren unterstützten Regionen nationale Dienste oder Wetterwarnungen über CAP/MeteoAlarm bzw. NWS. Welche Warnarten tatsächlich abgedeckt sind, wird kenntlich gemacht.
 
 [**Warnungen, Hardlocks und Quellen genau erklärt →**](docs/WARNUNGEN.md) · [**Abdeckung der Anbieter →**](PROVIDER_COVERAGE.md)
 
 ## Karten und Verlauf
+
+<p align="center">
+  <a href="docs/images/room.png"><img src="docs/images/room.png" width="348" alt="Raumkarte mit Lüftungsempfehlung, Begründung und Innen- und Außenmesswerten"></a>
+  <a href="docs/images/history.png"><img src="docs/images/history.png" width="348" alt="Historienkarte mit Messwertverlauf, Raumstatus und Einzelwerten"></a>
+</p>
+<p align="center"><em>Raumkarte und Historienkarte</em></p>
+
+<p align="center">
+  <a href="docs/images/locations.png"><img src="docs/images/locations.png" width="430" alt="Standortübersicht Locations mit Home und Motorhome"></a>
+</p>
+<p align="center"><em>Übersicht mehrerer Standorte und Räume</em></p>
 
 - **Raumkarte:** Zeigt Empfehlung und Status im kompakten Modus. Bei Bedarf klappst du Gründe, Messwerte und Details aus. Nachtlüftungshinweise und aktive Sperren bleiben sichtbar. Im visuellen Editor lässt sich die Hintergrund-Deckkraft optional auf 0–100 % einstellen; ohne Änderung bleibt dein Theme erhalten.
 - **Übersicht:** Fasst mehrere Räume zusammen; die Detailkarte öffnet sich erst beim Antippen.
@@ -80,13 +103,15 @@ Automatische amtliche Quellen hängen vom Land ab: In Deutschland ist unter ande
 
 [**Dashboard-Karten →**](docs/DASHBOARD.md) · [**Historienkarte einrichten →**](docs/HISTORIE.md)
 
-In der Historie wählst du einen Zeitpunkt direkt im Graphen mit Maus oder Finger. Der Pfeil unter dem Graphen merkt sich, ob du die Einzelwerte im Alltag sehen möchtest.
+In der Historie wählst du einen Zeitpunkt direkt im Graphen mit Maus oder Finger. Der Pfeil unter dem Graphen merkt sich, ob du die Einzelwerte im Alltag sehen möchtest. Am rechten Rand oder nach fünf Minuten ohne Interaktion kehrt die Karte zur Liveansicht zurück.
 
 ## Sprachen, Daten und Datenschutz
 
 Die Benutzeroberfläche und die eigenen Empfehlungen stehen auf **Deutsch, Englisch und Türkisch** zur Verfügung. Amtliche Originaltexte werden nicht automatisch übersetzt. Die Auswertung strukturierter Warnfelder ist von der Oberflächensprache getrennt; bei Freitexten hängt die Erkennung weiterhin von den unterstützten Sprachmodulen und Formulierungen ab.
 
-Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. Für automatische Wetter-, Luftqualitäts- und Warnquellen werden externe Dienste abgefragt. Eine eingerichtete Tailscale-Verbindung überträgt aktuelle, freigegebene Raum-Snapshots, aber keine vollständige Recorder-Historie.
+Eigene Außensensoren haben Vorrang. Fällt ein automatischer Außenluftwert aus, bleiben andere gültige Messwerte nutzbar. Fehlende Werte werden nicht erfunden. Die Integrationsdiagnostik zeigt unter anderem Datenalter, Quellenwechsel und den Stand des CO₂-Modelllaufs.
+
+Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. Für automatische Wetter-, Luftqualitäts- und Warnquellen werden externe Dienste mit den für den jeweiligen Abruf benötigten Standortangaben abgefragt. Eine eingerichtete Tailscale-Verbindung überträgt aktuelle, freigegebene Raum-Snapshots, aber keine vollständige Recorder-Historie.
 
 [**Tailscale-Remote →**](docs/REMOTE.md)
 
@@ -102,8 +127,8 @@ Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. 
 | [Tailscale-Remote](docs/REMOTE.md) | Einrichtung, Berechtigungen, Datenschutz und Fehlerfälle |
 | [Häufige Fragen](docs/FEHLERBEHEBUNG.md) | Typische Probleme und Hinweise zur Fehlermeldung |
 | [Übersetzen](docs/UEBERSETZEN.md) | Sprachdateien, Profilsprache und Benachrichtigungen |
-| [Entwicklungsbericht v0.12.1](docs/ENTWICKLUNGSBERICHT-v0.12.1.md) | Review-Punkte, Tests, Messungen und Dateiliste |
-| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.12.1 |
+| [Entwicklungsbericht v0.12.2](docs/ENTWICKLUNGSBERICHT-v0.12.2.md) | Änderungen, Datenquellenrecherche, Tests, Messungen und Dateiliste |
+| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.12.2 |
 
 ## Probleme melden und mithelfen
 

@@ -10,6 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import auto_providers as ap
+from .air_model import FIELDS, ModelEvidence, request_metadata, shared_response
 from .const import AUTO_PROVIDER_STALE_MAX_AGE
 from .polling import RequestPacer
 from .warning_regions import coordinate_country
@@ -55,6 +56,8 @@ class AutomaticPolling:
         state.part_updated_at.clear()
         state.part_attempted_at.clear()
         state.part_errors.clear()
+        state.air_model = ModelEvidence()
+        state.polling_diagnostics = {}
         ap._clear_forecast(state)
         country = await self.hass.async_add_executor_job(
             coordinate_country, location.latitude, location.longitude)
@@ -94,7 +97,13 @@ class AutomaticPolling:
         deadline = self.pacer.clock() + period
         failures = 0
         forecast_release = None
-        if name != "forecast" and name in ap._state(self.hass, self.entry).part_errors:
+        state = ap._state(self.hass, self.entry)
+        bootstrap_failed = name in state.part_errors and state.part_errors[name] != "partial_response"
+        if name == "air_model":
+            await self._retry_partial(state)
+        if name != "forecast" and bootstrap_failed:
+            if name == "air_model":
+                state.air_model.next_poll = dt_util.utcnow() + timedelta(seconds=60)
             await asyncio.sleep(60)
             await self._job(name, deadline=self.pacer.clock() + 30)
             failures = 1
@@ -105,16 +114,23 @@ class AutomaticPolling:
             # interval; deadlines are fixed anchors, not completion+interval.
             lead = min(period * 0.9, max(weight * (self.pacer.gap + 20), period * 0.75))
             release = forecast_release if forecast_release is not None else deadline - lead
-            await asyncio.sleep(max(0, release - self.pacer.clock()))
+            delay = max(0, release - self.pacer.clock())
+            if name == "air_model":
+                state.air_model.next_poll = dt_util.utcnow() + timedelta(seconds=delay)
+            await asyncio.sleep(delay)
             ok = await self._job(name, deadline=deadline)
             if not ok and failures < 3 and name != "forecast":
                 failures += 1
                 retry_delay = (60, 120, 300)[failures - 1]
+                if name == "air_model":
+                    state.air_model.next_poll = dt_util.utcnow() + timedelta(seconds=retry_delay)
                 await asyncio.sleep(retry_delay)
                 # Recovery must not monopolize the normal refresh slots.
                 await self._job(name, deadline=min(deadline, self.pacer.clock() + 30))
             elif ok:
                 failures = 0
+                if name == "air_model":
+                    await self._retry_partial(state)
             deadline += period
             if deadline <= self.pacer.clock():
                 deadline = self.pacer.clock() + period
@@ -130,6 +146,20 @@ class AutomaticPolling:
                     deadline = self.pacer.clock() + max(0.0, remaining)
                     forecast_release = deadline - 20.0
 
+    async def _retry_partial(self, state):
+        """One grouped retry of the missing fields per continuous partial outage."""
+        evidence = state.air_model
+        keys = evidence.missing
+        if not keys or len(keys) == len(FIELDS) or evidence.retried_partial:
+            return
+        evidence.retried_partial = True
+        evidence.retry_at = dt_util.utcnow() + timedelta(seconds=60)
+        try:
+            await asyncio.sleep(60)
+            await self._job("air_model", keys=keys, deadline=self.pacer.clock() + 30)
+        finally:
+            evidence.retry_at = None
+
     async def refresh_warning(self):
         if self.ready and not self.stopping and self.location.available:
             await self._job("warnings", deadline=self.pacer.clock() + 30)
@@ -138,17 +168,19 @@ class AutomaticPolling:
         if self.ready and not self.stopping and self.location.available:
             await self._job("forecast", deadline=self.pacer.clock() + 30)
 
-    async def _job(self, name, *, bootstrap=False, deadline=None):
+    async def _job(self, name, *, bootstrap=False, deadline=None, keys=tuple(FIELDS)):
         if self.locks[name].locked():
             return True
         async with self.locks[name]:
             budget = 120.0 if bootstrap else max(20.0, (deadline or self.pacer.clock() + PERIODS[name]) - self.pacer.clock())
             try:
                 async with asyncio.timeout(budget):
-                    return await self._run_job(name, bootstrap=bootstrap, deadline=deadline)
+                    return await self._run_job(name, bootstrap=bootstrap, deadline=deadline, keys=keys)
             except TimeoutError:
                 state = ap._state(self.hass, self.entry)
                 state.part_errors[name] = "refresh_budget_exhausted"
+                if name == "air_model":
+                    state.air_model.failed(keys, state.part_attempted_at[name])
                 if name == "forecast":
                     ap._record_forecast_result(state, [], dt_util.utcnow(), "refresh_budget_exhausted", self.entry.title)
                 if name == "warnings" and state.warning is not None:
@@ -158,7 +190,7 @@ class AutomaticPolling:
                     await self.publish()
                 return False
 
-    async def _run_job(self, name, *, bootstrap=False, deadline=None):
+    async def _run_job(self, name, *, bootstrap=False, deadline=None, keys=tuple(FIELDS)):
         generation = self.generation
         location = self.location
         state = ap._state(self.hass, self.entry)
@@ -204,9 +236,17 @@ class AutomaticPolling:
                 if not result[0]:
                     raise ValueError("no_valid_air_station_observations")
             elif name == "air_model":
-                result = await ap._fetch_coordinate_air_quality(session, location)
-                if not result[0] and result[2] is None:
-                    raise ValueError("no_valid_air_model_observations")
+                request_metadata(self.hass, ap._get_json)
+                response = await shared_response(
+                    self.hass, location, keys,
+                    lambda: ap._fetch_coordinate_air_quality(session, location, keys),
+                )
+                if generation != self.generation:
+                    return False
+                state.air_model.record(keys, response, started, dt_util.utcnow())
+                result = state.air_model.result(dt_util.utcnow())
+                # Keep valid peers even if every newly requested field failed.
+                valid_response = bool(response[0]) or response[2] is not None
             else:
                 result = await ap._get_json(session,
                     ap._OPEN_METEO_DWD if location.country == "DE" else ap._OPEN_METEO_FORECAST,
@@ -227,10 +267,13 @@ class AutomaticPolling:
                 return False
             if name != "warnings":
                 state.part_data[name] = result
-                state.part_updated_at[name] = dt_util.utcnow()
+                ok = name != "air_model" or valid_response
+                if ok:
+                    state.part_updated_at[name] = dt_util.utcnow()
                 await self._compose(state)
-                ok = True
-            if ok:
+            if name == "air_model" and 0 < len(state.air_model.missing) < len(FIELDS):
+                state.part_errors[name] = "partial_response"
+            elif ok:
                 state.part_errors.pop(name, None)
             else:
                 state.part_errors[name] = getattr(result, "error", None) or "provider_unavailable"
@@ -239,6 +282,8 @@ class AutomaticPolling:
         except Exception as exc:
             if generation != self.generation:
                 return False
+            if name == "air_model":
+                state.air_model.failed(keys, started)
             state.part_errors[name] = ap._forecast_error_text(exc)
             _LOGGER.debug("Automatic %s failed for %s: %s", name, self.entry.title, exc)
             if name == "forecast":
@@ -292,7 +337,8 @@ class AutomaticPolling:
                         selected_station = weather.air_quality_sources.get(kind, "").startswith("uba_station:")
                         if selected_station == (part == "air_stations"):
                             weather.air_quality_updated_at[kind] = stamp
-        weather.outdoor_co2_updated_at = state.part_updated_at.get("air_model")
+        if weather.outdoor_co2_ppm is not None and weather.outdoor_co2_updated_at is None:
+            weather.outdoor_co2_updated_at = state.part_updated_at.get("air_model")
         previous = state.weather
         if previous is not None:
             # A partial failure can retain only the still-valid individual old
@@ -308,7 +354,9 @@ class AutomaticPolling:
                         weather.measurement_sources[key] = dict(old_source)
             for kind, value in previous.air_quality_values.items():
                 old_stamp = previous.air_quality_updated_at.get(kind, previous.fetched_at)
-                if kind not in weather.air_quality_values and ap._fresh(old_stamp, timedelta(hours=3), now):
+                if (kind not in weather.air_quality_values and ap._fresh(old_stamp, timedelta(hours=3), now)
+                        and (kind not in previous.air_quality_observed_at or ap._fresh(
+                            previous.air_quality_observed_at[kind], timedelta(hours=3), now))):
                     weather.air_quality_values[kind] = value
                     weather.air_quality_sources[kind] = previous.air_quality_sources.get(kind, "")
                     weather.air_quality_updated_at[kind] = old_stamp
@@ -316,7 +364,9 @@ class AutomaticPolling:
                         weather.air_quality_observed_at[kind] = previous.air_quality_observed_at[kind]
             old_co2_stamp = previous.outdoor_co2_updated_at or previous.fetched_at
             if (weather.outdoor_co2_ppm is None and previous.outdoor_co2_ppm is not None
-                    and ap._fresh(old_co2_stamp, timedelta(hours=3), now)):
+                    and ap._fresh(old_co2_stamp, timedelta(hours=3), now)
+                    and (previous.outdoor_co2_observed_at is None or ap._fresh(
+                        previous.outdoor_co2_observed_at, timedelta(hours=3), now))):
                 weather.outdoor_co2_ppm = previous.outdoor_co2_ppm
                 weather.outdoor_co2_source = previous.outdoor_co2_source
                 weather.outdoor_co2_updated_at = old_co2_stamp

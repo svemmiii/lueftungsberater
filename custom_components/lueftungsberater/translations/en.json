@@ -245,6 +245,7 @@
       "admin_required": "The Home Assistant user used for this remote connection must be an administrator.",
       "duplicate_remote": "This Tailscale endpoint is already configured as a remote connection.",
       "manual_weather_required": "A weather.* entity must be selected when manual weather is enabled.",
+      "warning_source_missing": "The previously selected warning service is no longer available. Select an installed warning integration or switch to automatic selection.",
       "manual_warning_required": "A warning instance must be selected when manual/additional warnings are enabled."
     },
     "abort": {
@@ -1084,6 +1085,8 @@
     "ui_editor_labels": "Label (optional)",
     "ui_editor_icon": "Icon (optional)",
     "ui_editor_empty_fields": "No measurements set up for this section.",
+    "ui_co2_source_model": "CAMS model",
+    "ui_co2_source_local": "local sensor",
     "ui_metric_unavailable": "Unavailable",
     "ui_metric_not_assessable": "Cannot be assessed",
     "ui_remote_offline": "Connection lost",

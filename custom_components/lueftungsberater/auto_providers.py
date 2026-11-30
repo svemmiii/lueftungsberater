@@ -28,6 +28,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
+from .air_model import FIELDS as AIR_MODEL_FIELDS, MAX_AGE as AIR_MAX_AGE, ModelEvidence, TimedValues
 from .const import (
     AUTO_PROVIDER_STALE_MAX_AGE,
     AUTO_WARNING_REFRESH_INTERVAL,
@@ -189,15 +190,6 @@ class UbaStation:
     longitude: float
 
 
-class TimedValues(dict):
-    """Numeric values retaining per-field observation and HTTP evidence times."""
-
-    def __init__(self):
-        super().__init__()
-        self.observed_at: dict[str, datetime] = {}
-        self.fetched_at: dict[str, datetime] = {}
-
-
 @dataclass(slots=True)
 class AutoWeatherData:
     """Normalized coordinate weather from the automatic provider."""
@@ -290,6 +282,7 @@ class AutoProviderState:
     part_updated_at: dict[str, datetime] = field(default_factory=dict)
     part_attempted_at: dict[str, datetime] = field(default_factory=dict)
     part_errors: dict[str, str] = field(default_factory=dict)
+    air_model: ModelEvidence = field(default_factory=ModelEvidence)
     polling_diagnostics: dict[str, Any] = field(default_factory=dict)
     # Forecast evidence has its own lifetime. Current station observations must
     # neither erase it on a partial failure nor renew its successful-fetch time.
@@ -372,7 +365,8 @@ def _state(hass: HomeAssistant, entry: ConfigEntry) -> AutoProviderState:
 
 
 def auto_weather_data(hass: HomeAssistant, entry: ConfigEntry) -> AutoWeatherData | None:
-    data = _state(hass, entry).weather
+    state = _state(hass, entry)
+    data = state.weather
     if data is None:
         return None
     now = dt_util.utcnow()
@@ -393,13 +387,26 @@ def auto_weather_data(hass: HomeAssistant, entry: ConfigEntry) -> AutoWeatherDat
                if _fresh(data.air_quality_updated_at.get(kind, data.fetched_at), timedelta(hours=3), now)
                and (kind not in data.air_quality_observed_at or
                     _fresh(data.air_quality_observed_at[kind], timedelta(hours=3), now))}
-    if (not _fresh(data.outdoor_co2_updated_at or data.fetched_at, timedelta(hours=3), now)
+    quality_sources = {key: data.air_quality_sources[key] for key in quality if key in data.air_quality_sources}
+    quality_observed = {key: data.air_quality_observed_at[key] for key in quality if key in data.air_quality_observed_at}
+    quality_fetched = {key: data.air_quality_updated_at[key] for key in quality if key in data.air_quality_updated_at}
+    # A station hour can expire between scheduled jobs while a model point is
+    # still valid. Select the fallback immediately without another HTTP call.
+    for key, item in state.air_model.metrics.items():
+        if key != "co2" and key not in quality and item.fresh(now):
+            quality[key] = item.value
+            quality_sources[key] = "cams_air_quality_model"
+            quality_observed[key], quality_fetched[key] = item.observed, item.success
+    meta = hass.data.get(DOMAIN, {}).get("cams_run_metadata")
+    horizon_expired = (meta is not None and meta.end is not None and data.outdoor_co2_observed_at is not None
+                       and data.outdoor_co2_observed_at < meta.end <= now)
+    if (horizon_expired or not _fresh(data.outdoor_co2_updated_at or data.fetched_at, timedelta(hours=3), now)
             or data.outdoor_co2_observed_at is not None and not _fresh(data.outdoor_co2_observed_at, timedelta(hours=3), now)):
         changes["outdoor_co2_ppm"] = None
         changes["outdoor_co2_source"] = None
     return replace(data, **changes, measurement_sources=sources, air_quality_values=quality,
-                   air_quality_sources={k: v for k, v in data.air_quality_sources.items() if k in quality},
-                   available=bool(sources))
+                   air_quality_sources=quality_sources, air_quality_observed_at=quality_observed,
+                   air_quality_updated_at=quality_fetched, available=bool(sources))
 
 
 def auto_warning_data(hass: HomeAssistant, entry: ConfigEntry) -> AutoWarningData | None:
@@ -641,7 +648,7 @@ def _as_float(value: Any) -> float | None:
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
@@ -1602,61 +1609,42 @@ async def _fetch_dwd_observations(session, location, state, *, on_progress=None)
 async def _fetch_coordinate_air_quality(
     session: aiohttp.ClientSession,
     location: EffectiveLocation,
+    keys=tuple(AIR_MODEL_FIELDS),
 ) -> tuple[dict[str, float], dict[str, str], float | None]:
-    """Fetch coordinate air-quality fallback from CAMS via Open-Meteo.
-
-    These are model/grid values, not physical station observations.  Explicit
-    local Home Assistant sensors are still applied later and therefore win per
-    pollutant whenever available.
-    """
-    payload = await _get_json(
-        session,
-        _OPEN_METEO_AIR_QUALITY,
-        params={
-            "latitude": location.latitude,
-            "longitude": location.longitude,
-            "current": ",".join((
-                "pm2_5", "pm10", "nitrogen_dioxide", "ozone", "carbon_dioxide",
-            )),
-            "timezone": "auto",
-            # Let Open-Meteo pick the best model per requested variable. This
-            # matters because CO2 comes from the CAMS greenhouse-gas product,
-            # while particulate/gas pollution can use the denser Europe model.
-            "domains": "auto",
-            "timeformat": "unixtime",
-        },
-    )
-    if not isinstance(payload, dict):
-        return {}, {}, None
-    current = payload.get("current")
+    """Validate only the requested fields, with their actual model time."""
+    payload = await _get_json(session, _OPEN_METEO_AIR_QUALITY, params={
+        "latitude": location.latitude, "longitude": location.longitude,
+        "current": ",".join(AIR_MODEL_FIELDS[k][0] for k in keys),
+        "timezone": "auto", "domains": "auto", "timeformat": "unixtime",
+    })
+    values, sources, co2 = TimedValues(), {}, None
+    current = payload.get("current") if isinstance(payload, dict) else None
     if not isinstance(current, dict):
-        return {}, {}, None
-    mapping = {
-        "pm2_5": "pm2_5",
-        "pm10": "pm10",
-        "nitrogen_dioxide": "no2",
-        "ozone": "o3",
-    }
-    values = TimedValues()
-    sources: dict[str, str] = {}
-    zone = await _async_forecast_timezone(payload.get("timezone"))
-    observed = _observation_time(current.get("time"), zone)
-    if current.get("time") is not None and (observed is None or not timedelta(minutes=-30) <= dt_util.utcnow() - observed < timedelta(hours=3)):
-        return {}, {}, None
-    for raw_key, normalized in mapping.items():
-        value = _as_float(current.get(raw_key))
-        if value is None or not 0 <= value <= 5000:
-            continue
-        values[normalized] = value
-        if observed is not None:
-            values.observed_at[normalized] = observed
-        values.fetched_at[normalized] = dt_util.utcnow()
-        sources[normalized] = "cams_air_quality_model"
-    co2 = _as_float(current.get("carbon_dioxide"))
-    if co2 is not None and not (250.0 <= co2 <= 2_000.0):
-        co2 = None
-    if co2 is not None and observed is not None:
-        values.observed_at["_co2"] = observed
+        values.status = dict.fromkeys(keys, "invalid")
+        return values, sources, co2
+    now = dt_util.utcnow()
+    observed = _observation_time(current.get("time"), await _async_forecast_timezone(payload.get("timezone")))
+    for key in keys:
+        name, low, high = AIR_MODEL_FIELDS[key]
+        raw = current.get(name)
+        number = _as_float(raw)
+        if raw is None:
+            status = "missing"
+        elif number is None or not low <= number <= high or observed is None or observed > now:
+            status = "invalid"
+        elif now - observed >= AIR_MAX_AGE:
+            status = "stale"
+        else:
+            status = "fresh"
+            stamp_key = "_co2" if key == "co2" else key
+            values.observed_at[stamp_key] = observed
+            values.fetched_at[stamp_key] = now
+            if key == "co2":
+                co2 = number
+            else:
+                values[key] = number
+                sources[key] = "cams_air_quality_model"
+        values.status[key] = status
     return values, sources, co2
 
 
@@ -1710,10 +1698,22 @@ async def _compose_weather(location, state, candidates, observations,
     # Physical UBA/Länder measurements win per pollutant. CAMS remains the
     # coordinate-specific map/model fallback for pollutants that no nearby
     # measuring station among the candidates currently supplies.
-    air_quality_values = dict(model_air_quality_values)
-    air_quality_values.update(uba_air_quality_values)
-    air_quality_sources = dict(model_air_quality_sources)
-    air_quality_sources.update(uba_air_quality_sources)
+    now = dt_util.utcnow()
+    air_quality_values, air_quality_sources, quality_observed, quality_fetched = {}, {}, {}, {}
+    for values, sources in ((model_air_quality_values, model_air_quality_sources),
+                            (uba_air_quality_values, uba_air_quality_sources)):
+        for key, value in values.items():
+            observed = getattr(values, "observed_at", {}).get(key)
+            fetched = getattr(values, "fetched_at", {}).get(key)
+            if ((observed is not None and not _fresh(observed, AIR_MAX_AGE, now))
+                    or (fetched is not None and not _fresh(fetched, AIR_MAX_AGE, now))):
+                continue
+            air_quality_values[key] = value
+            air_quality_sources[key] = sources[key]
+            if observed:
+                quality_observed[key] = observed
+            if fetched:
+                quality_fetched[key] = fetched
 
     forecast_zone = await _async_forecast_timezone(forecast_payload.get("timezone"))
     forecast = _normalize_open_meteo_hourly(forecast_payload, zone=forecast_zone)
@@ -1845,14 +1845,9 @@ async def _compose_weather(location, state, candidates, observations,
         measurement_sources=measurement_sources,
         air_quality_values=air_quality_values,
         air_quality_sources=air_quality_sources,
-        air_quality_observed_at={
-            **getattr(model_air_quality_values, "observed_at", {}),
-            **getattr(uba_air_quality_values, "observed_at", {}),
-        },
-        air_quality_updated_at={
-            **getattr(model_air_quality_values, "fetched_at", {}),
-            **getattr(uba_air_quality_values, "fetched_at", {}),
-        },
+        air_quality_observed_at=quality_observed,
+        air_quality_updated_at=quality_fetched,
+        outdoor_co2_updated_at=getattr(model_air_quality_values, "fetched_at", {}).get("_co2"),
         outdoor_co2_ppm=outdoor_co2,
         outdoor_co2_source="cams_air_quality_model" if outdoor_co2 is not None else None,
         outdoor_co2_observed_at=getattr(model_air_quality_values, "observed_at", {}).get("_co2"),
@@ -1974,6 +1969,10 @@ async def _fetch_auto_weather(
         measurement_sources=measurement_sources,
         air_quality_values=air_quality_values,
         air_quality_sources=air_quality_sources,
+        air_quality_observed_at=dict(getattr(air_quality_values, "observed_at", {})),
+        air_quality_updated_at=dict(getattr(air_quality_values, "fetched_at", {})),
+        outdoor_co2_updated_at=getattr(air_quality_values, "fetched_at", {}).get("_co2"),
+        outdoor_co2_observed_at=getattr(air_quality_values, "observed_at", {}).get("_co2"),
         outdoor_co2_ppm=outdoor_co2,
         outdoor_co2_source="cams_air_quality_model" if outdoor_co2 is not None else None,
     )

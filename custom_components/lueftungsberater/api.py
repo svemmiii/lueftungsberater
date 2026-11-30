@@ -35,6 +35,7 @@ from .const import (
     entry_kind,
 )
 from .history_support import preferred_air_quality_variant
+from .runtime import outdoor_co2_reading
 from .coordinator import get_room_coordinator
 from .localization import (
     async_prepare_night_args,
@@ -779,6 +780,8 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
             ("source_outdoor_co2", "outdoor_co2_source", "co2_out"),
         ):
             candidate = getattr(weather, field, None)
+            if metric == "co2_out" and _ha_source(sources.get(key)):
+                _, candidate = outdoor_co2_reading(hass, entry, weather)
             if _ha_source(candidate):
                 attrs[key] = candidate
             elif candidate:

@@ -1,4 +1,4 @@
-# Automatische Wetter-, Luftqualitäts- und Warnquellen – v0.12.0
+# Automatische Wetter-, Luftqualitäts- und Warnquellen – v0.12.2
 
 ## CAP-Zahlenfelder und Warnsprachen
 
@@ -96,3 +96,10 @@ PM2.5, PM10, NO2, Ozon und SO2 bevorzugen aktuelle reale UBA/Länder-Messstation
 ### Deutschland – Warnungen
 
 Der aktuelle Standort wird primär über den amtlichen **BKG-VG250-WFS** auf die aktuelle Kreisgeometrie und damit den Kreis-ARS aufgelöst. Die ältere BBK-Kreisgeometrie bleibt nur als Kompatibilitätsfallback. NINAs `dashboard/{ARS}.json` grenzt Kandidaten auf diese Region ein. Jede Warnung wird anschließend weiterhin gegen ihre tatsächliche GeoJSON-Warnfläche geprüft. Wenn die regionale Auflösung nicht sicher möglich ist, wird aus Sicherheitsgründen auf den bisherigen deutschlandweiten Aggregator zurückgefallen.
+
+
+## Außen-CO₂
+
+Ein gültiger eigener Außenfühler hat Vorrang. Beim automatischen Wetter liefert Open-Meteo das koordinatenbezogene CO₂ aus dem CAMS-Treibhausgasmodell. PM₂.₅, PM₁₀, O₃ und NO₂ können aus anderen Modellprodukten stammen. In Deutschland werden verfügbare UBA-Stationsmessungen für die jeweiligen Schadstoffe bevorzugt. Die Luftdaten-API der UBA-Messnetze führt CO als Kohlenmonoxid. [CAMS/Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) · [UBA-Komponenten](https://luftdaten.umweltbundesamt.de/api-proxy/components/json?lang=en)
+
+Bei Prüfabrufen am 30. November 2026 reichten die ICOS-Zeitreihen für Schauinsland (12 m) und Steinkimmen (32 m) jeweils bis 29. November, 23:00 UTC. Die geprüften SmartSMEAR-Kanäle für Hyytiälä, Värriö und Kumpula lieferten am Nachmittag ebenfalls keine geeignete Stunde. Deshalb wird keine dieser Stationen automatisch als Außenwert eines Haushalts eingesetzt. Untersuchungsmethode, Altersgrenze und Lizenzen stehen im [Entwicklungsbericht](docs/ENTWICKLUNGSBERICHT-v0.12.2.md). [ICOS-Datenprodukt](https://www.icos-cp.eu/data-products/ATM_NRT_CO2_CH4) · [SmartSMEAR](https://smear.avaa.csc.fi/)

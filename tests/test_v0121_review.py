@@ -171,10 +171,12 @@ async def test_poll_counter_updates_produce_no_additional_recorder_rows(recorder
     state=ap.AutoProviderState()
     hass.data.setdefault(DOMAIN,{})[DATA_AUTO_PROVIDER_CACHE]={local.entry_id:state}
     entity_id="sensor.v0121_recorder_check"
+    from custom_components.lueftungsberater.air_model import MetricEvidence
     for number in range(25):
+        state.air_model.metrics["co2"] = MetricEvidence(response="missing" if number % 2 else "provider_error")
         state.polling_diagnostics={"requests":number}
         attrs=sensor.extra_state_attributes
-        assert "http_polling" not in attrs
+        assert not {"http_polling", "outdoor_air", "cams_greenhouse_gas_run"} & attrs.keys()
         hass.states.async_set(entity_id,sensor.native_value,attrs)
     await hass.async_block_till_done()
     await async_recorder_block_till_done(hass)

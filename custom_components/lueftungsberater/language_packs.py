@@ -8,6 +8,8 @@ import re
 from threading import Lock
 from string import Formatter
 
+from homeassistant.helpers.importlib import async_import_module
+
 _LOGGER = logging.getLogger(__name__)
 _DIRECTORY = Path(__file__).parent / "translations"
 _CODE = re.compile(r"[a-z]{2,8}(?:-[a-z0-9]{1,8})*")
@@ -78,6 +80,21 @@ async def async_prepare_language(hass, language: str | None) -> str:
     if code in _catalogs:
         return code
     return await hass.async_add_executor_job(_prepare, language)
+
+
+async def async_profile_language(hass, user_id: str | None) -> str:
+    """Resolve an optional frontend profile without making it a setup dependency."""
+    language = hass.config.language
+    if user_id:
+        try:
+            storage = await async_import_module(hass, "homeassistant.components.frontend.storage")
+            store = await storage.async_user_store(hass, user_id)
+            preferences = store.data.get("language")
+            if isinstance(preferences, dict) and isinstance(preferences.get("language"), str):
+                language = preferences["language"].strip() or language
+        except Exception:  # The frontend store is optional across HA versions.
+            _LOGGER.debug("Frontend profile language unavailable", exc_info=True)
+    return await async_prepare_language(hass, language)
 
 
 def _layers(language):

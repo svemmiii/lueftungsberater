@@ -38,7 +38,8 @@ from homeassistant.helpers.selector import (
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .areas import room_area_name
-from .language_packs import message, async_prepare_language
+from .auto_providers import weather_mode as effective_weather_mode, warning_mode as effective_warning_mode
+from .language_packs import message, async_profile_language
 from .const import (
     CONF_AREA_ID,
     CONF_CLIMATE,
@@ -174,7 +175,7 @@ def _entity(
     return EntitySelector(EntitySelectorConfig(**config))
 
 
-def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None) -> EntitySelector:
+def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None, saved: str | None = None) -> EntitySelector:
     """Prefer pollutant-specific classes without rejecting compatible legacy units.
 
     Index-based VOC/NO2 sensors are valid inputs; some integrations publish
@@ -239,6 +240,8 @@ def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None) -> Entity
                     or (name_matches and unit in units[kind])
                     or clearly_named_index):
                 matches.append(state.entity_id)
+        if saved and saved not in matches and er.async_get(hass).async_get(saved):
+            matches.append(saved)
         if matches:
             # Explicit entity allowlists avoid making *all* unclassified HA
             # sensors available merely to support an index sensor.
@@ -257,7 +260,7 @@ def _is_numeric_sensor_state(value: Any) -> bool:
         return False
 
 
-def _warning_source_options(hass: HomeAssistant) -> list[SelectOptionDict]:
+def _warning_source_options(hass: HomeAssistant, saved: str | None = None) -> list[SelectOptionDict]:
     """Build a friendly list of installed warning providers.
 
     A broken/unusual entity-registry entry must never make the whole local
@@ -273,20 +276,21 @@ def _warning_source_options(hass: HomeAssistant) -> list[SelectOptionDict]:
     known_domains = {"nina", "dwd_weather_warnings"}
 
     try:
-        registry = er.async_get(hass)
         entries = hass.config_entries.async_entries()
     except Exception:  # noqa: BLE001 - config flow must remain available
-        _LOGGER.exception("Unable to read warning providers for config flow")
-        return options
+        _LOGGER.exception("Unable to list warning providers for config flow")
+        existing = hass.config_entries.async_get_entry(saved) if saved else None
+        entries = [existing] if existing else []
 
+    providers = []
     for entry in entries:
         if entry.domain == DOMAIN:
             continue
 
-        looks_like_warning = entry.domain in known_domains
+        looks_like_warning = entry.domain in known_domains or entry.entry_id == saved
         if not looks_like_warning:
             try:
-                entities = er.async_entries_for_config_entry(registry, entry.entry_id)
+                entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
             except Exception:  # noqa: BLE001 - skip only the broken provider
                 _LOGGER.exception(
                     "Unable to inspect entities for config entry %s", entry.entry_id
@@ -302,16 +306,27 @@ def _warning_source_options(hass: HomeAssistant) -> list[SelectOptionDict]:
                     break
 
         if looks_like_warning:
-            options.append(
-                SelectOptionDict(
-                    value=entry.entry_id,
-                    label=f"{entry.title} ({entry.domain})",
-                )
+            domain_name = {"nina": "NINA", "dwd_weather_warnings": "DWD"}.get(
+                entry.domain, entry.domain.replace("_", " ").title()
             )
+            title = (entry.title or "").strip()
+            if not title or entry.entry_id in title or re.fullmatch(
+                r"(?:[0-9a-f-]{32,36}|[0-9A-HJKMNP-TV-Z]{26})", title, re.IGNORECASE
+            ):
+                title = domain_name
+            label = title if title.casefold() == domain_name.casefold() else f"{title} ({domain_name})"
+            providers.append((label, entry.entry_id))
+
+    counts = {}
+    for label, identifier in sorted(providers, key=lambda row: (row[0].casefold(), row[1])):
+        key = label.casefold()
+        counts[key] = counts.get(key, 0) + 1
+        suffix = f" ({counts[key]})" if counts[key] > 1 else ""
+        options.append(SelectOptionDict(value=identifier, label=label + suffix))
     return options
 
 
-def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False) -> vol.Schema:
+def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_options=None, saved_outdoor=None) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(SECTION_GENERAL): section(
@@ -343,7 +358,7 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False) -> vol.Sc
                         **({} if compact_auto else {
                             vol.Optional(CONF_WARNING_SOURCE, default=WARNING_SOURCE_NONE): SelectSelector(
                                 SelectSelectorConfig(
-                                    options=_warning_source_options(hass),
+                                    options=warning_options if warning_options is not None else _warning_source_options(hass),
                                     mode=SelectSelectorMode.DROPDOWN,
                                     translation_key="warning_source",
                                 )
@@ -390,8 +405,8 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False) -> vol.Sc
                         ),
                         vol.Optional(CONF_OUTDOOR_PM25): _air_sensor_selector("pm25"),
                         vol.Optional(CONF_OUTDOOR_PM10): _air_sensor_selector("pm10"),
-                        vol.Optional(CONF_OUTDOOR_VOC): _air_sensor_selector("voc", hass),
-                        vol.Optional(CONF_OUTDOOR_NO2): _air_sensor_selector("no2", hass),
+                        vol.Optional(CONF_OUTDOOR_VOC): _air_sensor_selector("voc", hass, (saved_outdoor or {}).get(CONF_OUTDOOR_VOC)),
+                        vol.Optional(CONF_OUTDOOR_NO2): _air_sensor_selector("no2", hass, (saved_outdoor or {}).get(CONF_OUTDOOR_NO2)),
                         vol.Optional(CONF_OUTDOOR_O3): _air_sensor_selector("o3"),
                     }
                 ),
@@ -426,15 +441,22 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False) -> vol.Sc
     )
 
 
-def _local_schema(hass: HomeAssistant, *, compact_auto: bool = False, language: str | None = None) -> vol.Schema:
+def _local_schema(hass: HomeAssistant, *, compact_auto: bool = False, language: str | None = None, warning_options=None, saved_outdoor=None) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_INSTANCE_NAME, default=message(language, "ui_assistant_name")): TextSelector(
                 TextSelectorConfig()
             ),
-            **dict(_global_schema(hass, compact_auto=compact_auto).schema),
+            **dict(_global_schema(hass, compact_auto=compact_auto, warning_options=warning_options, saved_outdoor=saved_outdoor).schema),
         }
     )
+
+
+_OUTDOOR_FIELDS = (
+    CONF_OUTDOOR_TEMP, CONF_OUTDOOR_HUMIDITY, CONF_OUTDOOR_CO2,
+    CONF_OUTDOOR_WIND, CONF_OUTDOOR_GUST, CONF_OUTDOOR_RAIN,
+    CONF_OUTDOOR_PM25, CONF_OUTDOOR_PM10, CONF_OUTDOOR_VOC, CONF_OUTDOOR_NO2, CONF_OUTDOOR_O3,
+)
 
 
 def _normalize_local_input(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -463,12 +485,7 @@ def _normalize_local_input(user_input: dict[str, Any]) -> dict[str, Any]:
         manual = {
             key: value
             for key, value in outdoor.items()
-            if key in {
-                CONF_OUTDOOR_TEMP, CONF_OUTDOOR_HUMIDITY, CONF_OUTDOOR_CO2,
-                CONF_OUTDOOR_WIND, CONF_OUTDOOR_GUST, CONF_OUTDOOR_RAIN,
-                CONF_OUTDOOR_PM25, CONF_OUTDOOR_PM10, CONF_OUTDOOR_VOC,
-                CONF_OUTDOOR_NO2, CONF_OUTDOOR_O3,
-            }
+            if key in _OUTDOOR_FIELDS
             and value not in (None, "")
         }
         if manual:
@@ -502,6 +519,20 @@ def _local_source_errors(data: dict[str, Any]) -> dict[str, str]:
     return errors
 
 
+def _validate_warning_choice(data, options, previous=None):
+    """A removed entry is a stale reference; unloading it does not remove it."""
+    choices = {option["value"] for option in options}
+    source = data.get(CONF_WARNING_SOURCE) or WARNING_SOURCE_NONE
+    missing = source not in choices
+    if missing:
+        data[CONF_WARNING_SOURCE] = WARNING_SOURCE_NONE
+    errors = _local_source_errors(data)
+    manual = data.get(CONF_WARNING_SOURCE_MODE) in {WARNING_SOURCE_MANUAL, WARNING_SOURCE_AUTO_PLUS_MANUAL}
+    if manual and (missing or (source == WARNING_SOURCE_NONE and previous and previous not in choices)):
+        errors["base"] = "warning_source_missing"
+    return errors
+
+
 def _local_form_defaults(entry: ConfigEntry) -> dict[str, Any]:
     """Return section-shaped defaults from stable flat entry data."""
     manual = entry.data.get(CONF_MANUAL_OUTDOOR)
@@ -510,12 +541,7 @@ def _local_form_defaults(entry: ConfigEntry) -> dict[str, Any]:
     # Preserve legacy top-level manual sensor keys when reconfiguring an older
     # entry, but keep the newly stored shape compact.
     outdoor = dict(manual)
-    for key in (
-        CONF_OUTDOOR_TEMP, CONF_OUTDOOR_HUMIDITY, CONF_OUTDOOR_CO2,
-        CONF_OUTDOOR_WIND, CONF_OUTDOOR_GUST, CONF_OUTDOOR_RAIN,
-        CONF_OUTDOOR_PM25, CONF_OUTDOOR_PM10, CONF_OUTDOOR_VOC,
-        CONF_OUTDOOR_NO2, CONF_OUTDOOR_O3,
-    ):
+    for key in _OUTDOOR_FIELDS:
         if not outdoor.get(key):
             old = entry.data.get(key)
             if isinstance(old, str) and old:
@@ -531,13 +557,9 @@ def _local_form_defaults(entry: ConfigEntry) -> dict[str, Any]:
     defaults: dict[str, Any] = {
         CONF_INSTANCE_NAME: entry.title,
         SECTION_GENERAL: {
-            CONF_WEATHER_SOURCE_MODE: entry.data.get(
-                CONF_WEATHER_SOURCE_MODE, DEFAULT_WEATHER_SOURCE_MODE
-            ),
+            CONF_WEATHER_SOURCE_MODE: effective_weather_mode(entry),
             CONF_WEATHER: entry.data.get(CONF_WEATHER),
-            CONF_WARNING_SOURCE_MODE: entry.data.get(
-                CONF_WARNING_SOURCE_MODE, DEFAULT_WARNING_SOURCE_MODE
-            ),
+            CONF_WARNING_SOURCE_MODE: effective_warning_mode(entry),
             CONF_WARNING_SOURCE: entry.data.get(
                 CONF_WARNING_SOURCE, WARNING_SOURCE_NONE
             ),
@@ -595,7 +617,7 @@ def _stored_temperature(hass: HomeAssistant, value: Any) -> float:
     return float(TemperatureConverter.convert(number, unit, UnitOfTemperature.CELSIUS))
 
 
-def _room_schema(hass: HomeAssistant) -> vol.Schema:
+def _room_schema(hass: HomeAssistant, saved=None) -> vol.Schema:
     unit = str(hass.config.units.temperature_unit)
     min_value = _display_temperature(hass, 5.0)
     max_value = _display_temperature(hass, 35.0)
@@ -657,8 +679,8 @@ def _room_schema(hass: HomeAssistant) -> vol.Schema:
                         ),
                         vol.Optional(CONF_INDOOR_PM25): _air_sensor_selector("pm25"),
                         vol.Optional(CONF_INDOOR_PM10): _air_sensor_selector("pm10"),
-                        vol.Optional(CONF_INDOOR_VOC): _air_sensor_selector("voc", hass),
-                        vol.Optional(CONF_INDOOR_NO2): _air_sensor_selector("no2", hass),
+                        vol.Optional(CONF_INDOOR_VOC): _air_sensor_selector("voc", hass, (saved or {}).get(CONF_INDOOR_VOC)),
+                        vol.Optional(CONF_INDOOR_NO2): _air_sensor_selector("no2", hass, (saved or {}).get(CONF_INDOOR_NO2)),
                         vol.Optional(CONF_INDOOR_FORMALDEHYDE): _air_sensor_selector("formaldehyde"),
                     }
                 ),
@@ -992,16 +1014,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     MINOR_VERSION = 16
 
     async def _async_form_language(self):
-        from homeassistant.components.frontend.storage import async_user_store
-
-        language = self.hass.config.language
-        if user_id := self.context.get("user_id"):
-            store = await async_user_store(self.hass, user_id)
-            preferences = store.data.get("language")
-            if isinstance(preferences, dict):
-                language = preferences.get("language") or language
-        return await async_prepare_language(self.hass, language)
-
+        return await async_profile_language(self.hass, self.context.get("user_id"))
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         return self.async_show_menu(
@@ -1012,9 +1025,12 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_local(self, user_input: dict[str, Any] | None = None):
         language = await self._async_form_language()
         errors: dict[str, str] = {}
+        options = _warning_source_options(self.hass)
         if user_input is not None:
             data = _normalize_local_input(user_input)
-            errors = _local_source_errors(data)
+            errors = _validate_warning_choice(data, options)
+            if SECTION_GENERAL in user_input and CONF_WARNING_SOURCE in data:
+                user_input = {**user_input, SECTION_GENERAL: {**user_input[SECTION_GENERAL], CONF_WARNING_SOURCE: data[CONF_WARNING_SOURCE]}}
             if not errors:
                 title = str(data.pop(CONF_INSTANCE_NAME)).strip() or message(language, "ui_assistant_name")
                 data[CONF_ENTRY_KIND] = ENTRY_KIND_LOCAL
@@ -1027,7 +1043,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # On first setup, show only the automatic source modes and location.
             # Selecting a manual mode reveals its specific source fields if the
             # first submission needs them. Existing reconfigures are unaffected.
-            schema = _local_schema(self.hass, compact_auto=user_input is None, language=language)
+            schema = _local_schema(self.hass, compact_auto=user_input is None, language=language, warning_options=options)
         except Exception:  # noqa: BLE001 - never strand the user on a generic error
             _LOGGER.exception("Unable to build local Lüftungsassistent setup form")
             schema = vol.Schema(
@@ -1245,26 +1261,49 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry: ConfigEntry,
         user_input: dict[str, Any] | None,
     ):
-        errors: dict[str, str] = {}
+        options = _warning_source_options(self.hass, entry.data.get(CONF_WARNING_SOURCE))
+        defaults = _local_form_defaults(entry)
+        previous = entry.data.get(CONF_WARNING_SOURCE)
+        suggestions = dict(defaults)
         if user_input is not None:
-            data = _normalize_local_input(user_input)
-            # The optional collapsed section may be omitted by HA during an
-            # unrelated reconfigure. Never silently reset an enabled choice.
-            data.setdefault(CONF_SHOW_GENERAL_WARNINGS, bool(entry.data.get(CONF_SHOW_GENERAL_WARNINGS, False)))
-            errors = _local_source_errors(data)
-            if not errors:
-                title = str(data.pop(CONF_INSTANCE_NAME)).strip() or entry.title
-                data[CONF_ENTRY_KIND] = ENTRY_KIND_LOCAL
-                self.hass.config_entries.async_update_entry(entry, title=title, data=data)
-                return self.async_abort(reason="reconfigure_successful")
+            suggestions.update(user_input)
+        # Start from the submitted sections. An omitted collapsed section
+        # retains its stored values; an explicitly empty section clears them.
+        data = _normalize_local_input(suggestions)
+        if user_input is not None and SECTION_GENERAL not in user_input:
+            data.update(_normalize_local_input(user_input))
+        data.setdefault(CONF_SHOW_GENERAL_WARNINGS, bool(entry.data.get(CONF_SHOW_GENERAL_WARNINGS, False)))
+        errors = _validate_warning_choice(data, options, previous)
+        suggestions[SECTION_GENERAL] = {
+            **suggestions[SECTION_GENERAL],
+            CONF_WARNING_SOURCE: data.get(CONF_WARNING_SOURCE, WARNING_SOURCE_NONE),
+        }
+        if user_input is not None and not errors:
+            title = str(data.pop(CONF_INSTANCE_NAME)).strip() or entry.title
+            stored = dict(entry.data)
+            # Remove only old form-managed fields so deliberate clears work;
+            # entry metadata, remote sharing flags and unrelated keys survive.
+            for key in _normalize_local_input(defaults):
+                stored.pop(key, None)
+            for key in _OUTDOOR_FIELDS:
+                stored.pop(key, None)
+            extra = {key: value for key, value in defaults.get(SECTION_OUTDOOR, {}).items()
+                     if key not in _OUTDOOR_FIELDS}
+            if extra:
+                data[CONF_MANUAL_OUTDOOR] = {**extra, **data.get(CONF_MANUAL_OUTDOOR, {})}
+            stored.update(data)
+            stored[CONF_ENTRY_KIND] = ENTRY_KIND_LOCAL
+            self.hass.config_entries.async_update_entry(entry, title=title, data=stored)
+            return self.async_abort(reason="reconfigure_successful")
 
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                _local_schema(self.hass, language=await self._async_form_language()),
-                user_input or _local_form_defaults(entry),
+                _local_schema(self.hass, language=await self._async_form_language(),
+                              warning_options=options, saved_outdoor=defaults.get(SECTION_OUTDOOR)),
+                suggestions,
             ),
-            errors=errors,
+            errors=errors if user_input is not None or errors.get("base") == "warning_source_missing" else {},
         )
 
     async def _async_reconfigure_remote(
@@ -1478,7 +1517,7 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                 )
 
         schema = self.add_suggested_values_to_schema(
-            _room_schema(self.hass),
+            _room_schema(self.hass, subentry.data),
             _room_form_defaults(self.hass, dict(subentry.data)),
         )
         return self.async_show_form(
