@@ -3158,9 +3158,9 @@ def _parse_cap_document(text: str, lat: float, lon: float, expected=()) -> AutoW
         # poison the cache or count as an exclusion of the Atom evidence.
         if any(_local_name(part.tag) in {"alert", "html", "error"} for part in root):
             raise ValueError("Invalid CAP content")
-        for field in root.iter():
-            if (_local_name(field.tag) in {"effective", "onset", "expires"}
-                    and (len(field) or _cap_time((field.text or "").strip()) is None)):
+        for time_element in root.iter():
+            if (_local_name(time_element.tag) in {"effective", "onset", "expires"}
+                    and (len(time_element) or _cap_time((time_element.text or "").strip()) is None)):
                 raise ValueError("Invalid CAP detail time")
         for atom, summary, parts in expected:
             for key in ("identifier", "sender", "sent", "references", "msgType", "scope", "status"):
