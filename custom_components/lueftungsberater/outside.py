@@ -139,6 +139,7 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         self._started = False
         self._forecast_retry_unsub: Callable[[], None] | None = None
         self._forecast_retry_at: datetime | None = None
+        self._forecast_task: asyncio.Task | None = None
         self._accepted_location: EffectiveLocation | None = None
         self._last_valid_mobile_location: EffectiveLocation | None = None
         self._automatic = None
@@ -157,22 +158,25 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
             # replace it with a cached fix or silently fall back to Home.
             self._last_valid_mobile_location = None
             return current
-        if current.source == tracker and current.available and current.position_valid:
-            self._last_valid_mobile_location = current
-            return current
-
-        # Age the grace period from the actual report, never from polling time.
-        # A valid-but-stale point is useful after restart for the bounded hold.
+        if (self._last_valid_mobile_location is not None
+                and self._last_valid_mobile_location.source != tracker):
+            self._last_valid_mobile_location = None
         previous = self._last_valid_mobile_location
-        if previous is None and current.position_valid and self.hass.states.get(tracker) is not None:
-            state = self.hass.states.get(tracker)
-            if state.state not in {"unknown", "unavailable", "none", ""} and current.updated_at < dt_util.utcnow():
-                previous = current
-        if (
-            previous is not None
-            and 0 <= (dt_util.utcnow() - previous.updated_at).total_seconds() <= LOCATION_MOBILE_STALE_HOLD.total_seconds()
-        ):
-            return replace(previous, available=True)
+        now = dt_util.utcnow()
+        if current.source == tracker and current.position_valid:
+            age = now - current.updated_at
+            if (timedelta(0) <= age <= LOCATION_MOBILE_STALE_HOLD
+                    and (previous is None or current.updated_at > previous.updated_at)):
+                # Store held startup fixes, too. Never renew a fix by reading it.
+                previous = self._last_valid_mobile_location = replace(current, available=True)
+            elif age > LOCATION_MOBILE_STALE_HOLD:
+                state = self.hass.states.get(tracker)
+                if state and not {"gps_timestamp", "location_updated_at"}.intersection(state.attributes):
+                    # With no GPS time, a backwards jump of the HA report clock
+                    # past the hold limit invalidates the implicit time base.
+                    previous = self._last_valid_mobile_location = None
+        if previous is not None and timedelta(0) <= now - previous.updated_at <= LOCATION_MOBILE_STALE_HOLD:
+            return previous
         return replace(previous or current, available=False)
 
     async def _async_update_data(self) -> OutsideSnapshot:
@@ -381,7 +385,7 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
 
     @callback
     def _schedule_forecast_retry(self) -> None:
-        if not self._started:
+        if not self._started or (self._forecast_task and not self._forecast_task.done()):
             return
         due = auto_forecast_next_update(self.hass, self.entry)
         if due == self._forecast_retry_at:
@@ -397,12 +401,22 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
     def _handle_forecast_retry(self, _now) -> None:
         self._forecast_retry_unsub = None
         self._forecast_retry_at = None
-        if self._started:
-            self._create_background_task(
+        if self._started and (self._forecast_task is None or self._forecast_task.done()):
+            # A simultaneous expiry tick can see the same overdue retry before
+            # the provider publishes. Keep a single owner until it has finished.
+            self._forecast_task = self._create_background_task(
                 self._automatic.refresh_forecast() if self._automatic is not None
                 else self.async_request_refresh(),
                 f"Lüftungsassistent forecast retry {self.entry.entry_id}",
             )
+            self._forecast_task.add_done_callback(self._forecast_finished)
+
+    @callback
+    def _forecast_finished(self, task: asyncio.Task) -> None:
+        if self._forecast_task is task:
+            self._forecast_task = None
+            if self._started and not task.cancelled() and task.exception() is None:
+                self._schedule_forecast_retry()
 
     @callback
     def _handle_forecast_tick(self, _now) -> None:
@@ -455,7 +469,7 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         if self._warning_transition_unsub is not None:
             self._warning_transition_unsub()
             self._warning_transition_unsub = None
-        pending = [task for task in (self._location_task, self._manual_task) if task is not None]
+        pending = [task for task in (self._location_task, self._manual_task, self._forecast_task) if task is not None]
         for task in pending:
             if task is not None:
                 task.cancel()

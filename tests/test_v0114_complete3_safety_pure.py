@@ -211,6 +211,7 @@ def test_fresh_nina_dashboard_confirms_cached_detail_without_faking_new_cap_sent
         "_pick_info": lambda detail: detail["info"][0],
         "_parse_dt": _dt, "_nina_parameter_text": lambda *_: "",
         "_nina_regional_candidates": regional,
+        "regional_job": lambda _hass, fn: fn,  # no optional store in this standalone AST harness
         "_get_json": get_json,
         "_fresh": lambda ts, max_age, now: 0 <= (now - ts).total_seconds() < max_age.total_seconds(),
         "_geojson_contains_point": lambda *_: True,

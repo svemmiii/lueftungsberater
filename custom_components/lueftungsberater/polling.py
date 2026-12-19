@@ -23,6 +23,7 @@ class _Request:
     urgent: bool = field(compare=False, default=False)
     bootstrap: bool = field(compare=False, default=False)
     started: bool = field(compare=False, default=False)
+    deadline_override: bool = field(compare=False, default=False)
 
 
 @dataclass
@@ -50,6 +51,7 @@ class RequestPacer:
         self._flights: dict[asyncio.Task, _Flight] = {}
         self._transports: set[asyncio.Task] = set()
         self._normal_transports = 0
+        self._starting: set[int] = set()
         self.sequence = 0
         self.last_request: float | None = None
         self.requests = 0
@@ -74,6 +76,21 @@ class RequestPacer:
         measured = max(float(count), previous[0] * 0.75 + count * 0.25) if previous else float(count)
         self.weights[name] = (max(1.0, measured), period)
 
+    def _paced_due(self, request: _Request, now: float) -> float:
+        if request.bootstrap:
+            return now
+        # A dispatched task may not have run yet. Its start will wake the
+        # queue. The usual warning and deadline exceptions still apply.
+        if self._starting and self.gap > 0:
+            return float("inf")
+        return now if self.last_request is None else self.last_request + self.gap
+
+    def _enqueue(self, request: _Request) -> None:
+        self.queue.append(request)
+        self.wake.set()
+        if self.worker is None or self.worker.done():
+            self.worker = asyncio.create_task(self._run())
+
     async def _run(self) -> None:
         try:
             # Batch already-ready submissions before choosing their order, also
@@ -95,7 +112,7 @@ class RequestPacer:
                     await self.wake.wait()
                     continue
                 now = self.clock()
-                paced_due = now if request.bootstrap or self.last_request is None else self.last_request + self.gap
+                paced_due = self._paced_due(request, now)
                 # A normally paced station must not make an eligible warning
                 # wait merely because the station has an earlier deadline.
                 if not request.urgent and paced_due > now:
@@ -105,7 +122,7 @@ class RequestPacer:
                         warning = next((item for item in self.queue if item.urgent), None)
                         if warning is not None:
                             request = warning
-                            paced_due = now if request.bootstrap or self.last_request is None else self.last_request + self.gap
+                            paced_due = self._paced_due(request, now)
                 due = now if request.urgent else paced_due
                 remaining = sum(1 for item in self.queue if item.deadline <= request.deadline)
                 # A 20-second HTTP timeout must fit before a source's refresh deadline.
@@ -125,27 +142,51 @@ class RequestPacer:
                     self.urgent_bypasses += 1
                 if override:
                     self.deadline_overrides += 1
-                self.last_request = self.clock()
+                request.deadline_override = override
+                self._starting.add(request.sequence)
                 self._start_transport(request)
         finally:
             self.worker = None
 
     def _start_transport(self, request: _Request) -> None:
-        request.started = True
+        starts_at_dispatch = self.requests
         normal = not request.urgent
         if normal:
             self._normal_transports += 1
 
+        def confirm_start():
+            # The first synchronous part of the operation has now run,
+            # including entry into the HTTP client. A slow response can
+            # still be outstanding. Wake the queue to calculate the next gap.
+            self.last_request = self.clock()
+            self._starting.discard(request.sequence)
+            self.wake.set()
+
         async def run():
-            if request.future.cancelled():
+            if self.closed or request.future.cancelled():
                 raise asyncio.CancelledError
+            # A warning or an expiring station may have overtaken this task
+            # before its first turn. Reuse the queue and the original future.
+            if (not (request.urgent or request.bootstrap or request.deadline_override)
+                    and self.requests != starts_at_dispatch and self.gap > 0):
+                return
+            request.started = True
             self.requests += 1
+            # Schedule before entering the operation so even a synchronous
+            # failure or an eager task confirms the start before completion.
+            asyncio.get_running_loop().call_soon(confirm_start)
             return await request.operation()
 
         task = asyncio.create_task(run())
         self._transports.add(task)
 
+        def cancel_transport(future):
+            if future.cancelled() and not task.done():
+                task.cancel()
+
         def finished(done):
+            request.future.remove_done_callback(cancel_transport)
+            self._starting.discard(request.sequence)
             self._transports.discard(done)
             if normal:
                 self._normal_transports -= 1
@@ -156,12 +197,17 @@ class RequestPacer:
                 if not request.future.done():
                     if error is not None:
                         request.future.set_exception(error)
+                    elif not request.started:
+                        if self.closed:
+                            request.future.cancel()
+                        else:
+                            self._enqueue(request)
                     else:
                         request.future.set_result(done.result())
             self.wake.set()
 
         task.add_done_callback(finished)
-        request.future.add_done_callback(lambda future: task.cancel() if future.cancelled() and not task.done() else None)
+        request.future.add_done_callback(cancel_transport)
 
     async def submit(self, operation, *, deadline: float, bootstrap: bool, urgent: bool,
                      flight: _Flight | None = None):
@@ -172,10 +218,7 @@ class RequestPacer:
         request = _Request(deadline, self.sequence, operation, future, urgent, bootstrap)
         if flight is not None:
             flight.pending = request
-        self.queue.append(request)
-        self.wake.set()
-        if self.worker is None or self.worker.done():
-            self.worker = asyncio.create_task(self._run())
+        self._enqueue(request)
         try:
             return await future
         finally:

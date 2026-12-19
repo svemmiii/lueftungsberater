@@ -716,15 +716,18 @@ def _room_schema(hass: HomeAssistant, saved=None) -> vol.Schema:
                 vol.Schema(
                     {
                         vol.Optional(CONF_PASSIVE_VENTILATION, default=False): BooleanSelector(),
-                        vol.Optional(CONF_WINDOWS): _entity(
-                            "binary_sensor",
-                            multiple=True,
-                            device_class=[
-                                BinarySensorDeviceClass.WINDOW,
-                                BinarySensorDeviceClass.DOOR,
-                                BinarySensorDeviceClass.OPENING,
-                                BinarySensorDeviceClass.GARAGE_DOOR,
-                            ],
+                        vol.Optional(CONF_WINDOWS): EntitySelector(
+                            EntitySelectorConfig(multiple=True, filter=[
+                                {"domain": "binary_sensor", "device_class": [
+                                    BinarySensorDeviceClass.WINDOW,
+                                    BinarySensorDeviceClass.DOOR,
+                                    BinarySensorDeviceClass.OPENING,
+                                    BinarySensorDeviceClass.GARAGE_DOOR,
+                                ]},
+                                # Motorised skylights need not have a window class.
+                                # Only an explicit user selection enables a cover.
+                                {"domain": "cover"},
+                            ])
                         ),
                     }
                 ),

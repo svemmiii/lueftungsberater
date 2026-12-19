@@ -35,6 +35,7 @@ _RETAINED_HISTORY_SUFFIXES = (
     "_absolute_humidity",
     "_last_airing",
     "_critical_danger",
+    "_ventilation_recommended",
 )
 
 

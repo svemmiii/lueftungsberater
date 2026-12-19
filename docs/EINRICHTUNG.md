@@ -41,6 +41,22 @@ Die Einstellungen sind im Einrichtungsdialog thematisch unterteilt, etwa in **Ra
 
 Bei einem Sensor an einer besonders kalten Wand- oder Fensteroberfläche kann der Assistent die Feuchte an dieser *gemessenen* Oberfläche zusätzlich bewerten. Ohne solchen Sensor wird keine Oberflächentemperatur geschätzt. Die Anzeige ist eine Beratungshilfe, keine Schimmeldiagnose.
 
+### Motorisierte Fenster als Kontakt verwenden
+
+Öffne die Einstellungen des Raums und wähle unter **Fenster & Türen** die Entität des Fensters aus. Du kannst einen Kontakt wie `binary_sensor.fenster` und ein Dachfenster wie `cover.dachfenster` zusammen verwenden. Home Assistant kann auch Rollläden und Markisen als `cover` führen. Wähle nur Entitäten aus, die tatsächlich die Öffnung eines Fensters melden. Der Assistent steuert die Geräte nicht.
+
+Bei einem sich bewegenden Fenster gilt die gemeldete Position. Bei 0 % ist das Fenster geschlossen, oberhalb davon mindestens teilweise geöffnet. Ohne Position gilt während der Bewegung der letzte bestätigte Zustand. Fehlt er oder widersprechen sich Position und Zustand, bleibt die Lage unbekannt. Die Mindestdauer für eine bestätigte Lüftung bleibt bei fünf Minuten.
+
+### Lüftung empfohlen für Automationen aktivieren
+
+1. Gehe zu **Einstellungen → Geräte & Dienste → Entitäten** und zeige auch deaktivierte Entitäten an.
+2. Suche beim gewünschten lokalen Raum nach **Lüftung empfohlen** und aktiviere die Entität.
+3. Verwende die von Home Assistant vergebene Entitäts-ID. Ein Beispiel ist `binary_sensor.badezimmer_lueftung_empfohlen`.
+
+Der Sensor wird nur bei einer gültigen Empfehlung zum Öffnen oder Weiterlüften eingeschaltet. Eine Sicherheitssperre setzt ihn auf aus. Ohne verlässliche Bewertung ist er nicht verfügbar. Ein gelber Hinweis allein reicht nicht zum Einschalten. Die Einstellung der Kartenansicht ändert dieses Verhalten nicht.
+
+**Der Binärsensor liefert eine Empfehlung. Er ersetzt keine vollständige Sicherheitssteuerung für motorisierte Fenster.** Eine eigene Automation muss auch mit einem nicht verfügbaren Sensor umgehen können.
+
 ## Standort und automatische Quellen
 
 Standardmäßig wird der Standort von Home Assistant verwendet. Stattdessen kannst du eine feste `zone.*`-Entity oder einen mobilen `device_tracker.*` auswählen. Das ist insbesondere für mobile Installationen sinnvoll. Feste Zonen bleiben auch nach längerer Zeit ohne Zustandsmeldung gültig; eine Standort-Neuinitialisierung erfolgt nur bei relevanter Änderung der Zone.

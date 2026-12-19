@@ -1,4 +1,4 @@
-# Automatische Wetter-, Luftqualitäts- und Warnquellen – v0.12.2
+# Automatische Wetter-, Luftqualitäts- und Warnquellen – v0.12.3 Alpha
 
 ## CAP-Zahlenfelder und Warnsprachen
 
@@ -35,9 +35,13 @@ Ein Tracker, der alte Koordinaten ständig neu meldet und keinen tatsächlichen 
 
 ## MeteoAlarm-Gebiete
 
-CAP-Polygone und Kreise werden direkt geprüft. EMMA_ID und bekannte NUTS-Aliase werden über den mitgelieferten Regionsdatensatz aufgelöst. Die Originalgeometrien werden ohne Koordinatenrundung mitgeliefert. Unbekannte Codes, ungültige Gebiete und nicht abrufbare CAP-Details führen zu einer nicht verfügbaren Quelle, nicht zu einer Entwarnung. Alle verlinkten CAP-Dokumente werden verarbeitet; parallele Abrufe sind begrenzt. Fehlgeschlagene Abrufe werden nicht als erfolgreiche Cache-Einträge gespeichert.
+CAP-Polygone und Kreise werden unabhängig voneinander geprüft. Eine fehlerhafte Teilfläche kann einen bestätigten Treffer weder im selben Gebiet noch in einem weiteren Gebiet verdecken. Bei der Höhenprüfung zählen nur nachgewiesene Treffer. Selbstkreuzungen, Rückläufe und Berührungen nicht benachbarter Kanten machen eine Kontur unzuverlässig. Unmittelbar aufeinanderfolgende identische Messpunkte sind zulässig.
 
-Der Regionsdatensatz ist ein Snapshot vom 06.10.2025 mit 2.054 EMMA-Gebieten und 758 Aliaszuordnungen (Aliasstand 19.10.2023). Er stammt aus der öffentlichen Verteilung des MeteoAlarm-Geocodes-Datensatzes. Neue bzw. geänderte Regionen benötigen eine aktualisierte Datendatei. Die aktuelle offizielle Metadata-API benötigt Authentifizierung; diese Version fordert keinen API-Key an und behauptet keine laufende automatische Synchronisierung dieser API.
+Bei einer mehrdeutigen Auswahl zwischen Polygon und Gebietskennung bestätigt keine der beiden Alternativen den Standort. Eine davon unabhängige Fläche kann ihn weiterhin bestätigen. Bei gleichzeitiger Angabe von Polygon und Kennung berücksichtigt die Integration den ausdrücklichen MeteoAlarm-Parameter `use_polygon_over_geocode`. Ohne diese Angabe hat die explizite Fläche wie bisher Vorrang. Ein bestätigter Treffer in einem eigenständigen Gebiet bleibt wirksam. Wenn nur Ausschlüsse und ungeklärte Angaben vorliegen, bleibt die Quelle unsicher. Ein unbekanntes Gebiet allein kann keine neue Sicherheitssperre begründen und keine bestätigte Warnung aufheben.
+
+Die Ländererkennung arbeitet unabhängig vom Warnanbieter. Erst bei tatsächlicher MeteoAlarm-Nutzung wird eine gemeinsame lokale Warngebietsdatenbank in `.storage/lueftungsberater_geodata/` bereitgestellt. Sie enthält 2.019 EMMA-Gebiete und 1.811 typisierte Aliase aus der gemeinsamen Veröffentlichung vom 13.11.2026. Zu EMMA_ID kommen NUTS2, NUTS3, FIPS, WARNCELL, WARNCELLID und CISORP. Nicht alle Länder liefern feste EMMA-Gebiete. So kamen bei der Prüfung der schwedischen und norwegischen Feeds die Flächen direkt als CAP-Polygone. Es gibt keine zusätzlichen periodischen Abrufe oder neuen Zugangsdaten.
+
+Die [Liste der Länder](docs/geodata/countries.csv) dokumentiert die Stichprobe vom 15.12.2026. Die [Quellen und Bedingungen](custom_components/lueftungsberater/assets/SOURCES.md) und der [Entwicklungsbericht](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) beschreiben den getrennten Bezug der Warngebiete und die Prüfung des lokalen Datenbestands. Das bisherige Verfahren für verlinkte CAP-Details bleibt erhalten.
 
 ## Nationale Dienste und Sicherheitsmodell
 

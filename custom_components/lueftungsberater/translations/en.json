@@ -274,7 +274,7 @@
             "indoor_temperature": "Indoor temperature",
             "indoor_humidity": "Indoor humidity",
             "co2_entity": "CO₂ (optional)",
-            "window_entities": "Windows / doors (optional)",
+            "window_entities": "Windows, doors and motorized windows (optional)",
             "climate_entity": "Climate entity for target temperature (optional)",
             "target_temperature": "🌡️ Fallback target temperature",
             "surface_temperature": "Cold / critical surface temperature for moisture protection (optional)",
@@ -341,7 +341,7 @@
               "name": "🪟 Windows & doors",
               "description": "Optional. Lets the assistant track an airing session and continue it after a restart.",
               "data": {
-                "window_entities": "Windows / doors (optional)",
+                "window_entities": "Windows, doors and motorized windows (optional)",
                 "passive_ventilation": "Passive ventilation available (optional)"
               },
               "data_description": {
@@ -371,7 +371,7 @@
             "indoor_temperature": "Indoor temperature",
             "indoor_humidity": "Indoor humidity",
             "co2_entity": "CO₂ (optional)",
-            "window_entities": "Windows / doors (optional)",
+            "window_entities": "Windows, doors and motorized windows (optional)",
             "climate_entity": "Climate entity for target temperature (optional)",
             "target_temperature": "🌡️ Fallback target temperature",
             "surface_temperature": "Cold / critical surface temperature for moisture protection (optional)",
@@ -439,7 +439,7 @@
               "name": "🪟 Windows & doors",
               "description": "Optional. Lets the assistant track an airing session and continue it after a restart.",
               "data": {
-                "window_entities": "Windows / doors (optional)",
+                "window_entities": "Windows, doors and motorized windows (optional)",
                 "passive_ventilation": "Passive ventilation available (optional)"
               },
               "data_description": {
@@ -602,6 +602,9 @@
     "binary_sensor": {
       "critical_danger": {
         "name": "Critical danger"
+      },
+      "ventilation_recommended": {
+        "name": "Ventilation recommended"
       }
     }
   },
@@ -986,6 +989,12 @@
     "ui_setup_description": "Choose a Fresh Air Assistant room in the visual editor.",
     "ui_entity_missing": "Room {entity} not found. Check the room selection in the card editor.",
     "ui_window_open_since": "Window / door is open · for {duration}",
+    "ui_window_value_open": "Open",
+    "ui_window_value_closed": "Closed",
+    "ui_window_status_open": "Window open",
+    "ui_window_status_closed": "Window closed",
+    "ui_window_status_unknown": "Window status unknown",
+    "ui_window_status_none": "No window contacts configured",
     "ui_window_open": "Window / door is open",
     "ui_window_minute": "minute",
     "ui_window_minutes": "minutes",
@@ -1107,6 +1116,12 @@
     "ui_metric_wind": "Wind",
     "ui_metric_gust": "Wind gusts",
     "ui_metric_rain": "Rain",
+    "ui_metric_rain_sensor": "Rain sensor",
+    "ui_metric_rain_missing": "Rain sensor unavailable",
+    "ui_metric_radar": "DWD radar",
+    "ui_metric_wet": "Raining now",
+    "ui_metric_dry": "No rain now",
+    "ui_window_partial_outage": "Another window contact is unavailable.",
     "ui_metric_yes": "Elevated",
     "ui_metric_no": "Normal",
     "ui_editor_rooms_hint": "Installations and rooms can be shown or hidden individually and reordered with the arrow buttons. New local rooms are discovered automatically; new remote rooms appear only after they are selected in the remote connection.",
@@ -1212,6 +1227,28 @@
     "clock_pm": "PM",
     "ui_history_hours_short": "{count}h",
     "ui_history_days_short": "{count}d",
-    "pollutant_index": "{pollutant} index"
+    "pollutant_index": "{pollutant} index",
+    "hourly_inside_co2": "Indoor CO₂ is elevated.",
+    "hourly_inside_air": "Indoor pollutant levels are elevated.",
+    "hourly_surface": "Moisture at the measured surface poses a mould risk.",
+    "hourly_humidity": "Indoor humidity is high.",
+    "hourly_dry": "The indoor air is too dry.",
+    "hourly_temperature": "The room temperature differs considerably from the target.",
+    "hourly_pm2_5": "Outdoor PM2.5 levels are elevated.",
+    "hourly_pm10": "Outdoor PM10 levels are elevated.",
+    "hourly_no2": "Outdoor nitrogen dioxide levels are elevated.",
+    "hourly_o3": "Outdoor ozone levels are elevated.",
+    "hourly_outside_air": "Outdoor pollutant levels are elevated.",
+    "hourly_outside_co2": "Outdoor CO₂ is higher than indoor CO₂.",
+    "hourly_outside_humidity": "Airing would bring more moisture indoors.",
+    "hourly_outside_temperature": "Airing would move the room temperature further from the target.",
+    "hourly_changed": "This reading stood out when the message first appeared.",
+    "hourly_routine": "No confirmed airing has been recorded for at least a day.",
+    "hourly_opportunity": "Airing is already useful. Outdoor pollution is unusually low for this location.",
+    "hourly_useful": "Under current conditions, airing can improve the indoor climate.",
+    "hourly_closed": "Under current conditions the benefits of airing do not outweigh the drawbacks.",
+    "hourly_finish": "There is no clear benefit to airing any longer right now.",
+    "hourly_watch": "Whether airing will help depends on how the readings develop.",
+    "hourly_neutral": "The current readings do not call for additional airing."
   }
 }

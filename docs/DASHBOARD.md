@@ -6,9 +6,22 @@ Nach der Installation und einem Neustart erscheinen die Karten im Home-Assistant
 
 ## Lüftungsassistent – Raum
 
-Die Raumkarte zeigt im normalen, kompakten Modus den Raumnamen, die Statusfarbe und die aktuelle Empfehlung. Über das Informationssymbol kannst du Gründe, die vorgeschlagene Dauer, Messwerte und weitere Hinweise ausklappen.
+Die Raumkarte zeigt den Raumnamen, die Ampel und die aktuelle Empfehlung. **Rechts steht der tatsächliche Fensterzustand.** Das Symbol ist unabhängig von der Ampelfarbe. Ein Raum mit roter Ampel kann geschlossene Fenster haben.
 
-Deine Entscheidung für kompakte oder ausgeklappte Ansicht wird **pro Browser beziehungsweise Endgerät** gespeichert. Sie bleibt nach dem Neuladen oder einem Home-Assistant-Neustart erhalten.
+| Symbol | Bedeutung |
+| --- | --- |
+| Offenes Fenster | Mindestens ein ausgewählter Kontakt meldet sicher offen. |
+| Geschlossenes Fenster | Alle ausgewählten Kontakte melden sicher geschlossen. |
+| Gelbes Fragezeichen | Der Zustand ist unsicher, etwa bei einer Datenlücke oder einem veralteten Remote-Abruf. |
+| Neutrales Fragezeichen | Es ist kein Fensterkontakt eingerichtet. |
+
+Tippe rechts auf das Symbol oder drücke dort die Eingabe- oder Leertaste. Damit öffnest und schließt du die Details. Das Fenster selbst wird nie gesteuert. Die Detailkarte der Übersicht ist immer ausgeklappt. Hier dient das Symbol nur der Anzeige.
+
+Ein Tipp auf den übrigen Kopf öffnet in der Raumluftansicht die Details und in der Lüftungsansicht den Entitätsdialog. Eine eigene Klickaktion behält Vorrang.
+
+Die Wahl **aufgeklappt oder zugeklappt** bleibt im selben Browserprofil je Raum oder Speicherschlüssel erhalten, auch nach einem Update, einem Neuladen oder einem Neustart. Ist der lokale Speicher gesperrt, kannst du die Karte in der laufenden Ansicht weiter bedienen. Eine Synchronisation zwischen Geräten erfolgt nicht. Der Fensterzustand kommt immer aus den aktuellen Raumdaten.
+
+Technische Hinweise sind gelb und punktiert unterstrichen. Auf einer Remote-Karte kann die Quelle ausgefallene Messfelder ohne lokale Entitätsnamen melden. Ältere Quellen liefern diese Zusatzinformation noch nicht.
 
 Sicherheitsrelevante Informationen sollen dabei nicht verschwinden: **Aktive harte Fenstersperren** mit Sperrgrund und vorhandene Nachtlüftungshinweise bleiben auch im Kompaktmodus sichtbar. Eine reine Entwarnung erscheint nur in der Detailansicht.
 

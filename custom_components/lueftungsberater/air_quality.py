@@ -42,6 +42,7 @@ class AirQualityContext:
     trend: str = "unknown"
     samples: int = 0
     location_key: str | None = None
+    unusually_low: bool = False
 
 
 def _parse_dt(value: Any) -> datetime | None:
@@ -56,9 +57,11 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 def _finite(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
@@ -322,7 +325,8 @@ class OutdoorAirQualityTracker:
         self, scope: str, kind: str | None, current_value: float | None
     ) -> AirQualityContext:
         loc = str(scope or "").strip() or None
-        if loc is None or not kind or current_value is None:
+        current_value = _finite(current_value)
+        if loc is None or not kind or current_value is None or current_value < 0:
             return AirQualityContext(location_key=loc)
         stats = self._buckets.get(loc, {}).get(kind)
         if not stats:
@@ -336,8 +340,9 @@ class OutdoorAirQualityTracker:
         deviation = float(stats.get("deviation", 0.0) or 0.0)
         # Local context must be broad enough not to re-label normal measurement
         # noise as an event. It never changes the absolute UBA class.
-        unusual_limit = baseline + max(2.0, baseline * 0.20, deviation * 3.0)
-        unusual = current_value > unusual_limit
+        margin = max(2.0, baseline * 0.20, deviation * 3.0)
+        unusual = current_value > baseline + margin
+        unusually_low = current_value < max(0.0, baseline - margin)
 
         recent = [float(value) for _stamp, value in stats.get("recent", [])]
         trend = "unknown"
@@ -356,6 +361,7 @@ class OutdoorAirQualityTracker:
             baseline=baseline,
             typical=not unusual,
             unusual=unusual,
+            unusually_low=unusually_low,
             trend=trend,
             samples=samples,
             location_key=loc,

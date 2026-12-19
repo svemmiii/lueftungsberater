@@ -274,7 +274,7 @@
             "indoor_temperature": "İç sıcaklık",
             "indoor_humidity": "İç nem",
             "co2_entity": "CO₂ (isteğe bağlı)",
-            "window_entities": "Pencereler / kapılar (isteğe bağlı)",
+            "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
             "climate_entity": "Hedef sıcaklık için climate entity (isteğe bağlı)",
             "target_temperature": "🌡️ Yedek hedef sıcaklık",
             "surface_temperature": "Nem koruması için soğuk / kritik yüzey sıcaklığı (isteğe bağlı)",
@@ -341,7 +341,7 @@
               "name": "🪟 Pencereler ve kapılar",
               "description": "İsteğe bağlı. Danışmanın havalandırma süresini izlemesini ve yeniden başlatmadan sonra sürdürmesini sağlar.",
               "data": {
-                "window_entities": "Pencereler / kapılar (isteğe bağlı)",
+                "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
                 "passive_ventilation": "Pasif havalandırma mevcut (isteğe bağlı)"
               },
               "data_description": {
@@ -371,7 +371,7 @@
             "indoor_temperature": "İç sıcaklık",
             "indoor_humidity": "İç nem",
             "co2_entity": "CO₂ (isteğe bağlı)",
-            "window_entities": "Pencereler / kapılar (isteğe bağlı)",
+            "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
             "climate_entity": "Hedef sıcaklık için climate entity (isteğe bağlı)",
             "target_temperature": "🌡️ Yedek hedef sıcaklık",
             "surface_temperature": "Nem koruması için soğuk / kritik yüzey sıcaklığı (isteğe bağlı)",
@@ -439,7 +439,7 @@
               "name": "🪟 Pencereler ve kapılar",
               "description": "İsteğe bağlı. Danışmanın havalandırma süresini izlemesini ve yeniden başlatmadan sonra sürdürmesini sağlar.",
               "data": {
-                "window_entities": "Pencereler / kapılar (isteğe bağlı)",
+                "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
                 "passive_ventilation": "Pasif havalandırma mevcut (isteğe bağlı)"
               },
               "data_description": {
@@ -602,6 +602,9 @@
     "binary_sensor": {
       "critical_danger": {
         "name": "Kritik durum"
+      },
+      "ventilation_recommended": {
+        "name": "Havalandırma öneriliyor"
       }
     }
   },
@@ -986,6 +989,12 @@
     "ui_setup_description": "Görsel düzenleyiciden bir Fresh Air Assistant odası seç.",
     "ui_entity_missing": "{entity} odası bulunamadı. Kart düzenleyicisinden oda seçimini kontrol et.",
     "ui_window_open_since": "Pencere / kapı açık · {duration}dır",
+    "ui_window_value_open": "Açık",
+    "ui_window_value_closed": "Kapalı",
+    "ui_window_status_open": "Pencere açık",
+    "ui_window_status_closed": "Pencere kapalı",
+    "ui_window_status_unknown": "Pencere durumu bilinmiyor",
+    "ui_window_status_none": "Pencere sensörü yapılandırılmamış",
     "ui_window_open": "Pencere / kapı açık",
     "ui_window_minute": "dakika",
     "ui_window_minutes": "dakika",
@@ -1107,6 +1116,12 @@
     "ui_metric_wind": "Rüzgâr",
     "ui_metric_gust": "Rüzgâr hamlesi",
     "ui_metric_rain": "Yağmur",
+    "ui_metric_rain_sensor": "Yağmur sensörü",
+    "ui_metric_rain_missing": "Yağmur sensörüne ulaşılamıyor",
+    "ui_metric_radar": "DWD radarı",
+    "ui_metric_wet": "Şu anda yağmur var",
+    "ui_metric_dry": "Şu anda yağmur yok",
+    "ui_window_partial_outage": "Başka bir pencere sensörüne ulaşılamıyor.",
     "ui_metric_yes": "Yüksek",
     "ui_metric_no": "Normal",
     "ui_editor_rooms_hint": "Kurulumlar ve odalar ayrı ayrı gösterilip gizlenebilir ve ok düğmeleriyle sıralanabilir. Yeni yerel odalar otomatik bulunur; yeni uzak odalar yalnızca uzak bağlantıda seçildikten sonra görünür.",
@@ -1212,6 +1227,28 @@
     "clock_pm": "ÖS",
     "ui_history_hours_short": "{count} sa",
     "ui_history_days_short": "{count} g",
-    "pollutant_index": "{pollutant} endeksi"
+    "pollutant_index": "{pollutant} endeksi",
+    "hourly_inside_co2": "Odadaki CO₂ düzeyi yüksek.",
+    "hourly_inside_air": "Odadaki kirletici düzeyi yüksek.",
+    "hourly_surface": "Ölçülen yüzeyde küf riski var.",
+    "hourly_humidity": "Odadaki nem oranı yüksek.",
+    "hourly_dry": "Odanın havası çok kuru.",
+    "hourly_temperature": "Oda sıcaklığı hedef değerden belirgin şekilde farklı.",
+    "hourly_pm2_5": "Dışarıda PM2,5 düzeyi yüksek.",
+    "hourly_pm10": "Dışarıda PM10 düzeyi yüksek.",
+    "hourly_no2": "Dışarıda azot dioksit düzeyi yüksek.",
+    "hourly_o3": "Dışarıda ozon düzeyi yüksek.",
+    "hourly_outside_air": "Dış havadaki kirletici düzeyi yüksek.",
+    "hourly_outside_co2": "Dış havadaki CO₂ düzeyi içeriden yüksek.",
+    "hourly_outside_humidity": "Havalandırma içeriye daha fazla nem taşır.",
+    "hourly_outside_temperature": "Havalandırma oda sıcaklığını hedeften daha da uzaklaştırır.",
+    "hourly_changed": "Bu uyarı ilk gösterildiğinde bu değer dikkat çekiyordu.",
+    "hourly_routine": "En az bir gündür doğrulanmış bir havalandırma kaydedilmedi.",
+    "hourly_opportunity": "Havalandırma zaten yararlı. Dış hava kirliliği bu konuma göre olağan dışı düşük.",
+    "hourly_useful": "Mevcut koşullarda havalandırma oda havasını iyileştirebilir.",
+    "hourly_closed": "Mevcut koşullarda havalandırmanın yararları sakıncalarından ağır basmıyor.",
+    "hourly_finish": "Şu anda havalandırmayı sürdürmenin belirgin bir yararı yok.",
+    "hourly_watch": "Havalandırmanın yararı ölçümlerin nasıl değişeceğine bağlı.",
+    "hourly_neutral": "Mevcut ölçümler ek havalandırma gerektirmiyor."
   }
 }

@@ -561,7 +561,11 @@ def _warning_provider_availability(
         bool(getattr(warnings, "official_close_instruction", False))
         or bool(getattr(warnings, "weather_hard_lock", False))
     ):
-        if isinstance(availability_map, dict) and availability_map.get(current_safety_key) is False:
+        # A partial inventory still proves each individually located positive.
+        # Missing components are checked separately against the original
+        # availability map. Never synthesize a fresh confirmation for a gap.
+        if (isinstance(availability_map, dict) and availability_map.get(current_safety_key) is False
+                and not getattr(warnings, "warning_observations", None)):
             return "unknown", current_safety_key
         return "active", current_safety_key
 
@@ -1272,6 +1276,11 @@ async def async_apply_persistent_safety_state(
     missing_statuses: dict[tuple[str, str, str, str], str] = {}
     for key, old in previous_records.items():
         if key in updated:
+            continue
+        # A proven CAP withdrawal is independent of every other provider
+        # failure. Match the exact automatic location, sender, id and sent.
+        if (old.get("cap") and (old.get("origin"), old.get("id"), old.get("cap"))
+                in getattr(warnings, "retired_cap", ())):
             continue
         singular = {
             **old,

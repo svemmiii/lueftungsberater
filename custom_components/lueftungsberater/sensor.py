@@ -13,7 +13,9 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers import entity_registry as er
 
 from .airing import get_tracker
-from .api import remote_access_info
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+from .api import reason_signal, remote_access_info
 from .const import (
     CONF_CLIMATE,
     CONF_DISPLAY_MODE,
@@ -413,6 +415,32 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
         super().__init__(entry, subentry, coordinator)
         self._attr_unique_id = f"{subentry.subentry_id}_advisor"
         self._attr_name = None
+        self._display_override = None
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        # MATCH_ALL omits attribute payloads but HA still records a state row
+        # on each changed attribute. Send pure text updates to live cards only.
+        state = self.hass.states.get(self.entity_id)
+        display = self.snapshot.values.get("_display_reason") if self.snapshot else None
+        if (display and self.available and state and state.state == self.native_value
+                and state.attributes.get("display_reason_args")
+                and (display != state.attributes["display_reason_args"] or self._display_override)):
+            ignored = {"reason", "display_reason_key", "display_reason_args", "reason_category"}
+            attrs = self.extra_state_attributes
+            optional = {
+                "remote_access_active", "remote_access_clients", "remote_access_count",
+                "original_warning_text", "warning_notice_kind", "warning_notice_text",
+                "warning_notices", "warning_next_transition_at", "official_close_instruction",
+            }
+            if (not (optional & state.attributes.keys() - attrs.keys())
+                    and all(state.attributes.get(k) == v for k, v in attrs.items() if k not in ignored)):
+                if display != self._display_override:
+                    self._display_override = display
+                    async_dispatcher_send(self.hass, reason_signal(self.entity_id))
+                return
+        self._display_override = None
+        super()._handle_coordinator_update()
 
     @property
     def native_value(self):
@@ -530,6 +558,9 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             absolute_humidity_difference = r.absolute_humidity_difference
             current_co2_status = r.co2_status
 
+        display_reason = values.get("_display_reason") if r and not r.safety_lock else None
+        display_key = "hourly_reason" if display_reason else reason_key
+        display_args = display_reason or reason_args
         night_key = values.get("night_ventilation_key")
         night_args = dict(values.get("night_ventilation_args") or {})
         # Display-only context: the configured end of the sleeping period.
@@ -574,8 +605,12 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "recommendation_key": recommendation_key,
             "mode": mode,
             "reason": reason_text(
-                reason_key, reason_args, language, temperature_unit
+                display_key, display_args, language, temperature_unit
             ),
+            # Keep the existing engine keys for templates and older clients.
+            "display_reason_key": display_key,
+            "display_reason_args": display_reason,
+            "reason_category": display_reason["category"] if display_reason else reason_key,
             "reason_key": reason_key,
             "reason_args": reason_args,
             "duration": duration_text(duration_key, language),
@@ -643,6 +678,8 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "air_quality_baseline_value": values.get("air_quality_baseline_value"),
             "air_quality_typical": values.get("air_quality_typical"),
             "air_quality_unusual": values.get("air_quality_unusual", False),
+            "air_quality_unusually_low": values.get("air_quality_unusually_low", False),
+            "air_quality_low_pollutants": values.get("air_quality_low_pollutants", []),
             "air_quality_trend": values.get("air_quality_trend", "unknown"),
             "air_quality_history_samples": values.get("air_quality_history_samples", 0),
             "indoor_air_quality": values.get("indoor_air_quality", "unknown"),
@@ -808,6 +845,33 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "source_gust_outside": weather.source_gust,
             "source_rain_outside": weather.source_rain,
         }
+        # Source IDs describe actual substitutions first. An unavailable
+        # manual field must remain selectable even before its first value.
+        manual = self.entry.data.get("manual_outdoor") or {}
+        for metric, option in (
+            ("wind", "wind_speed"), ("gust", "wind_gust"),
+            ("pm25", "pm25"), ("pm10", "pm10"), ("voc", "voc"),
+            ("no2", "no2"), ("o3", "o3"), ("co2", "co2"),
+        ):
+            key = "source_outdoor_co2" if metric == "co2" else f"source_{metric}_outside"
+            field = f"outdoor_{option}"
+            if not attrs.get(key) and (configured := manual.get(field) or self.entry.data.get(field)):
+                attrs[key] = configured
+        local_rain_id = manual.get("outdoor_rain") or self.entry.data.get("outdoor_rain")
+        if local_rain_id:
+            attrs["source_rain_local"] = local_rain_id
+            attrs["rain_local"] = weather.local_rain
+        if weather.rain_now_source:
+            attrs["rain_now"] = weather.rain_now
+            attrs["rain_now_source"] = weather.rain_now_source
+            if weather.rain_now_source == "weather":
+                attrs["source_rain_outside"] = weather.rain_weather_entity
+        if weather.rain_forecast_source:
+            attrs["rain_forecast_source"] = weather.rain_forecast_source
+            if weather.rain_forecast_source == "dwd_radar":
+                attrs["source_rain_forecast"] = weather.radar_next_entity
+        if airing_tracker and getattr(airing_tracker, "partial_outage", False):
+            attrs["window_partial_outage"] = True
         # Keep rarely used transient metadata out of the normal attribute list.
         # The custom card treats missing values as false/empty, so nothing visible
         # is lost while the state inspector stays significantly smaller.
@@ -823,6 +887,17 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             attrs["warning_notice_text"] = warnings.warning_notice_text
         if warnings.warning_notices:
             attrs["warning_notices"] = [dict(item) for item in warnings.warning_notices]
+        # A wholly unresolved CAP area has no location-verified warning record.
+        # Use the existing card format, without feeding display data into safety
+        # decisions, notification matching or the persistent warning store.
+        if warnings.provider_error and any(
+            error in {"unresolved_warning_areas", "meteoalarm_auto:unresolved_warning_areas"}
+            for error in warnings.provider_error.split(";")
+        ):
+            attrs.setdefault("warning_notices", []).append({
+                "provider": "meteoalarm_auto", "area_verified": False,
+                "safety_impact": "uncertain", "hard_lock": False,
+            })
         if warnings.next_transition_at is not None:
             attrs["warning_next_transition_at"] = warnings.next_transition_at.isoformat()
         if warnings.official_close_instruction:
@@ -947,6 +1022,8 @@ class RoomAiringStatusSensor(LueftungsberaterRoomEntity, SensorEntity):
         tracker = get_tracker(self.hass, self.entry, self.subentry)
         if tracker is None:
             return None
+        if tracker.data_status == "unavailable":
+            return None
         return "airing" if tracker.is_open else "closed"
 
     @property
@@ -966,7 +1043,7 @@ class RoomAiringStatusSensor(LueftungsberaterRoomEntity, SensorEntity):
         open_windows = [
             entity_id
             for entity_id in tracker.windows
-            if self.hass.states.is_state(entity_id, "on")
+            if tracker.contact(entity_id) is True
         ]
         return {
             "open_contacts": open_windows,

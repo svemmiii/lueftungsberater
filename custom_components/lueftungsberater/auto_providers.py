@@ -8,14 +8,17 @@ weather/warning integrations remain available as explicit overrides.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from functools import partial
 from io import BytesIO
 import csv
 from datetime import datetime, timedelta, timezone, tzinfo
 import logging
+import lzma
 import math
 import re
+import sqlite3
 import zipfile
 from typing import Any
 from urllib.parse import urlparse
@@ -29,6 +32,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .air_model import FIELDS as AIR_MODEL_FIELDS, MAX_AGE as AIR_MAX_AGE, ModelEvidence, TimedValues
+from .cap_geometry import simple_ring
 from .const import (
     AUTO_PROVIDER_STALE_MAX_AGE,
     AUTO_WARNING_REFRESH_INTERVAL,
@@ -49,10 +53,11 @@ from .const import (
 )
 from .const import INTEGRATION_VERSION
 from .location import EffectiveLocation
-from .warning_regions import geocode_geometry, coordinate_country
+from .region_store import KEY as REGION_STORE_KEY, regional_job, request_regions, read_regions
+from .warning_regions import geocode_geometry, coordinate_country, nina_geometry
 from .warning_policy import aware as _cap_time
 from .warning_language import (
-    attach_infos as _attach_cap_infos, json_infos as _cap_json_infos,
+    attach_infos as _attach_cap_infos, json_infos as _cap_json_infos, CAPInfo,
     xml_infos as _cap_xml_infos, with_area as _cap_with_area,
     info_area_element as _cap_info_area_element,
     geographic_signature as _cap_geographic_signature,
@@ -268,6 +273,10 @@ class AutoWarningData:
     source_availability: dict[str, bool] = field(default_factory=dict)
     region_ars: str | None = None
     active_sources: list[str] = field(default_factory=list)
+    # One latest feed and its validated details, never exported or persisted.
+    pending_feed: tuple[str, datetime, Any, dict[str, str]] | None = None
+    retired: set[tuple[str, str, str, datetime]] = field(default_factory=set)
+    feed_outage: bool = False
 
 
 @dataclass(slots=True)
@@ -301,7 +310,7 @@ class AutoProviderState:
     nina_region_arses: list[str] = field(default_factory=list)
     nina_region_at: datetime | None = None
     nina_region_source: str | None = None
-    meteoalarm_cache: dict[str, tuple[datetime, str]] = field(default_factory=dict)
+    meteoalarm_cache: dict[str, tuple[datetime, str, list]] = field(default_factory=dict)
     dwd_station_index: list[DwdStation] | None = None
     dwd_station_index_at: datetime | None = None
     dwd_station: DwdStation | None = None
@@ -2246,7 +2255,7 @@ async def _resolve_nina_region_arses(
     to contain the actual coordinate.
     """
     now = dt_util.utcnow()
-    key = (round(location.latitude, 3), round(location.longitude, 3))
+    key = (location.latitude, location.longitude)  # District edges can cross a rounded cell.
     if (
         state.nina_region_key == key
         and state.nina_region_arses
@@ -2473,7 +2482,7 @@ def _nina_record(
             area = _cap_info_area_element(block)
             if len(area):
                 try:
-                    matched = _cap_area_matches(area, lat, lon)
+                    matched = _cap_area_matches(area, lat, lon, nina=True)
                 except UnresolvedWarningArea:
                     # NINA's independently point-checked GeoJSON is proof for
                     # a single info or identical typed footprints. It cannot
@@ -2544,12 +2553,15 @@ async def _fetch_nina_warnings(
     else:
         candidates, source_availability = await _nina_nationwide_candidates(session)
 
+    region_check = asyncio.Lock()
+    inspected = False
     detail_limit = asyncio.Semaphore(8)
     geometry_limit = hass.data.setdefault(DOMAIN, {}).setdefault("nina_geometry_limit", asyncio.Semaphore(2))
 
     async def resolve(
         identifier: str, source: str, version: str
     ) -> AutoWarningRecord | None:
+        nonlocal inspected
         cache_key = f"{source}:{identifier}:{version}"
         cached = state.nina_cache.get(cache_key)
         if cached and _fresh(cached[0], timedelta(minutes=30), now):
@@ -2584,11 +2596,20 @@ async def _fetch_nina_warnings(
                 return None
             if str(detail.get("status") or "Actual").lower() != "actual":
                 return None
+            infos = detail.get("info")
+            infos = infos if isinstance(infos, list) else [infos]
+            if not inspected and any(isinstance(i, dict) and i.get("area") for i in infos):
+                # The NINA dashboard itself needs no European map. Inspect an
+                # existing copy once, only for local messages with CAP areas.
+                async with region_check:
+                    if not inspected:
+                        await read_regions(hass)
+                        inspected = True
             try:
-                return await hass.async_add_executor_job(partial(
+                return await hass.async_add_executor_job(regional_job(hass, partial(
                     _nina_record, identifier, detail, source=source, observed_at=now,
                     lat=location.latitude, lon=location.longitude, geometry_verified=True,
-                ))
+                )))
             except (ValueError, TypeError):
                 source_availability[source_key] = False
                 return None
@@ -2701,12 +2722,23 @@ def _cap_polygon_contains(text: str, lat: float, lon: float) -> bool:
             parts = pair.split(",")
             if len(parts) != 2:
                 raise ValueError("CAP polygon coordinate pair required")
-            point = [float(parts[0]), float(parts[1])]
+            point = (float(parts[0]), float(parts[1]))
             if not all(math.isfinite(value) for value in point) or not -90 <= point[0] <= 90 or not -180 <= point[1] <= 180:
                 raise ValueError("CAP polygon coordinate out of range")
-            ring.append(point)
-        if len(ring) < 4 or ring[0] != ring[-1]:
-            raise ValueError("CAP polygon must be closed")
+            # Several providers repeat samples at segment joins. Zero-length
+            # edges there are harmless, revisiting a vertex later is not.
+            if not ring or ring[-1] != point:
+                ring.append(point)
+        if not simple_ring(ring):
+            raise ValueError("CAP polygon must be a simple closed ring")
+        # A closed line or a collapsed ring cannot establish coverage, even
+        # when the point happens to be on one of its segments.
+        if not math.fsum(
+            (a[0] - ring[0][0]) * (b[1] - ring[0][1])
+            - (a[1] - ring[0][1]) * (b[0] - ring[0][0])
+            for a, b in zip(ring, ring[1:])
+        ):
+            raise ValueError("CAP polygon has no signed area")
     except ValueError as exc:
         raise UnresolvedWarningArea("invalid CAP polygon") from exc
     return _point_in_ring(lat, lon, ring, geojson=False)
@@ -2744,74 +2776,192 @@ class UnresolvedWarningArea(ValueError):
     """An active warning cannot be safely assigned to a location."""
 
 
-def _cap_area_matches(element: ET.Element, lat: float, lon: float) -> bool:
+def _uncertain_location(mask: dict[str, Any], lat: float, lon: float) -> bool:
+    """Only disputed fragments of otherwise usable source polygons are unknown."""
+    for (x1, y1), (x2, y2) in mask["segments"]:
+        cross = (lon - x1) * (y2 - y1) - (lat - y1) * (x2 - x1)
+        if (
+            abs(cross) <= 1e-10
+            and min(x1, x2) - 1e-10 <= lon <= max(x1, x2) + 1e-10
+            and min(y1, y2) - 1e-10 <= lat <= max(y1, y2) + 1e-10
+        ):
+            return True
+    return any(_geojson_contains_point(poly, lat, lon) for poly in mask["polygons"])
+
+
+def _cap_geocode_match(code: ET.Element, lat: float, lon: float, *, nina=False) -> bool | None:
+    """One geocode must be one pair. Never pick the first of conflicting fields."""
+    names = [(part.text or "").strip() for part in code if _local_name(part.tag) == "valueName"]
+    values = [(part.text or "").strip() for part in code if _local_name(part.tag) == "value"]
+    if len(names) != 1 or len(values) != 1:
+        return None
+    try:
+        lookup = nina_geometry if nina and names[0].upper() == "WARNCELLID" else geocode_geometry
+        geometry = lookup(names[0], values[0])
+        if (
+            not isinstance(geometry, dict)
+            or geometry.get("type") not in {"Polygon", "MultiPolygon"}
+            or not geometry.get("coordinates")
+        ):
+            return None
+        if "_uncertainty" in geometry and _uncertain_location(geometry["_uncertainty"], lat, lon):
+            return None
+        return _geojson_contains_point(geometry, lat, lon)
+    except (sqlite3.Error, lzma.LZMAError, ValueError, KeyError, TypeError):
+        # A failed read or corrupt payload is not evidence that the site is outside.
+        return None
+
+
+def _cap_footprint_match(
+    polygons: Iterable[str], circles: Iterable[str], lat: float, lon: float,
+) -> bool | None:
+    """Union of independent shapes. Only a complete exclusion can prove False."""
+    seen = unknown = False
+    for parts, contains in ((polygons, _cap_polygon_contains), (circles, _cap_circle_contains)):
+        for part in parts:
+            seen = True
+            try:
+                if contains(part, lat, lon):
+                    return True
+            except UnresolvedWarningArea:
+                unknown = True
+    return None if unknown or not seen else False
+
+
+def _cap_polygon_preference(info: ET.Element) -> bool | None:
+    """MeteoAlarm 2.2.22, scoped to this info. None means no reliable choice."""
+    preference = None
+    for param in info:
+        if _local_name(param.tag) != "parameter":
+            continue
+        names = [child for child in param if _local_name(child.tag) == "valueName"]
+        if not any((child.text or "").strip().lower() == "use_polygon_over_geocode" for child in names):
+            continue
+        values = [child for child in param if _local_name(child.tag) == "value"]
+        if len(names) != 1 or len(values) != 1 or len(names[0]) or len(values[0]):
+            return None
+        raw = (values[0].text or "").strip().lower()
+        if raw not in {"true", "false"}:
+            return None
+        selected = raw == "true"
+        if preference is not None and preference != selected:
+            return None
+        preference = selected
+    return True if preference is None else preference
+
+
+def _cap_area_verdict(info: ET.Element, area: ET.Element, lat: float, lon: float, *, nina=False) -> bool | None:
+    """Match one area without widening a defective footprint to a broader code."""
+    polygons = [str(item.text or "") for item in area.iter() if _local_name(item.tag) == "polygon"]
+    circles = [str(item.text or "") for item in area.iter() if _local_name(item.tag) == "circle"]
+    codes = [item for item in area.iter() if _local_name(item.tag) == "geocode"]
     unknown = False
+    use_codes = not (polygons or circles)
+    if polygons and codes:
+        prefer_polygon = _cap_polygon_preference(info)
+        if prefer_polygon is None:
+            unknown = True
+            polygons = []
+        elif not prefer_polygon:
+            polygons = []
+            # Keep the existing priority of an explicit circle over a wider code.
+            use_codes = not circles
+    # A circle is independent of the choice between a polygon and a geocode.
+    if polygons or circles:
+        matched = _cap_footprint_match(polygons, circles, lat, lon)
+        if matched is True:
+            return True
+        unknown |= matched is None
+    if use_codes:
+        if not codes:
+            return None
+        for code in codes:
+            matched = _cap_geocode_match(code, lat, lon, nina=nina)
+            if matched is True:
+                return True
+            unknown |= matched is None
+    return None if unknown else False
+
+
+def _cap_area_matches(
+    element: ET.Element, lat: float, lon: float, matching: list[ET.Element] | None = None,
+    *, nina=False,
+) -> bool:
+    """Test the union, optionally retaining each proven area for altitude checks."""
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise UnresolvedWarningArea("invalid location")
+    found = unknown = False
     areas = [item for item in element.iter() if _local_name(item.tag) == "area"] or [element]
     for area in areas:
-        polygons = [str(item.text or "") for item in area.iter() if _local_name(item.tag) == "polygon"]
-        circles = [str(item.text or "") for item in area.iter() if _local_name(item.tag) == "circle"]
-        # An explicit footprint is authoritative over the broader region code.
-        if polygons or circles:
-            if any(_cap_polygon_contains(item, lat, lon) for item in polygons) or any(
-                _cap_circle_contains(item, lat, lon) for item in circles
-            ):
+        verdict = _cap_area_verdict(element, area, lat, lon, nina=nina)
+        if verdict is True:
+            if matching is None:
                 return True
-            continue
-        codes = [item for item in area.iter() if _local_name(item.tag) == "geocode"]
-        if not codes:
-            unknown = True
-        for code in codes:
-            geometry = geocode_geometry(_first_text(code, "valueName"), _first_text(code, "value"))
-            if geometry is None:
-                unknown = True
-            elif _geojson_contains_point(geometry, lat, lon):
-                return True
-    if unknown:
+            found = True
+            if _local_name(area.tag) == "area":
+                matching.append(area)
+        unknown |= verdict is None
+    if unknown and not found:
         raise UnresolvedWarningArea("unresolved CAP geocode/area")
-    return False
+    return found
 
 
 def _cap_element_record(
-    element: ET.Element, *, provider: str, lat: float, lon: float,
+    element: ET.Element, *, provider: str, lat: float, lon: float, header=None,
 ) -> AutoWarningRecord | None:
-    if _first_text(element, "status").lower() not in {"", "actual"}:
+    if header is None:
+        # Simple summaries without child fields can also be supplied by an
+        # attribute-based reader. XML envelopes are always checked in full.
+        header = _cap_header(element) if len(element) else {
+            "identifier": _first_text(element, "identifier"),
+            "sent": _parse_dt(_first_text(element, "sent")),
+        }
+    if header.get("status", "actual") != "actual" or header.get("scope", "public") != "public":
         return None
-    if _first_text(element, "scope").lower() not in {"", "public"}:
-        return None
-    identifier = _first_text(element, "identifier", "id")
+    identifier = header.get("identifier") or _first_text(element, "id")
     if not identifier:
         return None
+    message = header.get("msgType", "alert").title()
+    references = header.get("references", "")
+    withdrawal = message == "Cancel"
+    if withdrawal:
+        # Without a footprint there is no info selection step. Validate every
+        # explicit validity field before accepting a reference-only message.
+        _validate_withdrawal(element, header)
+        if not any(_local_name(part.tag) in {"area", "polygon", "geocode", "circle"}
+                   for part in element.iter()):
+            return AutoWarningRecord(
+                warning_id=identifier, provider_domain=provider, category="weather",
+                msg_type=message, references=references,
+                sender=header["sender"], issued_at=header["sent"],
+                evidence_at=dt_util.utcnow(), effective=header["sent"],
+            )
     blocks = _cap_xml_infos(element)
     infos = [child for child in element if _local_name(child.tag) == "info"]
     resolved = []
     candidates = []
+    candidate_bounds = {}
     for info, block in zip(infos, blocks):
         expires = _cap_time(_first_text(info, "expires"))
+        matching = []
         try:
-            matched = _cap_area_matches(info, lat, lon)
+            matched = _cap_area_matches(info, lat, lon, matching)
         except UnresolvedWarningArea:
             matched = None
         bounds = set()
         invalid_bounds = False
-        if matched:
-            for area in [child for child in info if _local_name(child.tag) == "area"]:
-                probe = ET.Element("info")
-                probe.append(area)
-                try:
-                    area_matches = _cap_area_matches(probe, lat, lon)
-                except UnresolvedWarningArea:
-                    area_matches = False
-                if area_matches:
-                    raw_bounds = (_first_text(area, "altitude"), _first_text(area, "ceiling"))
-                    parsed_bounds = tuple(_as_float(value) for value in raw_bounds)
-                    invalid_bounds |= any(raw not in (None, "") and parsed is None
-                                          for raw, parsed in zip(raw_bounds, parsed_bounds))
-                    bounds.add(parsed_bounds)
+        for area in matching:
+            raw_bounds = (_first_text(area, "altitude"), _first_text(area, "ceiling"))
+            parsed_bounds = tuple(_as_float(value) for value in raw_bounds)
+            invalid_bounds |= any(raw not in (None, "") and parsed is None
+                                  for raw, parsed in zip(raw_bounds, parsed_bounds))
+            bounds.add(parsed_bounds)
         lower, upper = next(iter(bounds)) if len(bounds) == 1 else (None, None)
         uncertain = invalid_bounds or len(bounds) > 1 and any(lo is not None or hi is not None for lo, hi in bounds)
         resolved.append(_cap_with_area(block, matched, bounds=(lower, upper, uncertain)))
         if matched and (expires is None or expires > dt_util.utcnow()):
             candidates.append(info)
+            candidate_bounds[info] = bounds
     if blocks:
         if not candidates:
             if any(block.area_match is None for block in resolved):
@@ -2820,20 +2970,20 @@ def _cap_element_record(
         display = ET.Element("alert")
         display.extend(candidates)
         info = _cap_preferred_info(display)
+        bounds = candidate_bounds[info]
     else:
         # Atom summaries can have CAP fields directly on the entry.
         info = _cap_preferred_info(element)
         expires = _cap_time(_first_text(info, "expires"))
         if expires is not None and expires <= dt_util.utcnow():
             return None
-        if not _cap_area_matches(info, lat, lon):
+        matching = []
+        if not _cap_area_matches(info, lat, lon, matching):
             return None
-    bounds = set()
-    for area in [child for child in info.iter() if _local_name(child.tag) == "area"]:
-        probe = ET.Element("info")
-        probe.append(area)
-        if _cap_area_matches(probe, lat, lon):
-            bounds.add((_as_float(_first_text(area, "altitude")), _as_float(_first_text(area, "ceiling"))))
+        bounds = {
+            (_as_float(_first_text(area, "altitude")), _as_float(_first_text(area, "ceiling")))
+            for area in matching
+        }
     altitude, ceiling = next(iter(bounds)) if len(bounds) == 1 else (None, None)
     record = AutoWarningRecord(
         warning_id=identifier, provider_domain=provider, category="weather",
@@ -2841,8 +2991,8 @@ def _cap_element_record(
         description=_first_text(info, "description", "summary"),
         instruction=_first_text(info, "instruction"), event=_first_text(info, "event"),
         severity=_first_text(info, "severity") or "unknown",
-        msg_type=_first_text(element, "msgType") or "Alert",
-        references=_first_text(element, "references"),
+        msg_type=message,
+        references=references,
         **_warning_times(_first_text(info, "effective"), _first_text(info, "onset"), _first_text(info, "expires")),
         parameters=_cap_pairs([{"valueName": _first_text(item, "valueName"), "value": _first_text(item, "value")}
                                for item in info.iter() if _local_name(item.tag) == "parameter"]),
@@ -2851,43 +3001,208 @@ def _cap_element_record(
         area_altitude=altitude, area_ceiling=ceiling,
         area_restriction_unknown=len(bounds) > 1 and any(lo is not None or hi is not None for lo, hi in bounds),
         evidence_at=dt_util.utcnow(),
-        issued_at=_parse_dt(_first_text(element, "sent", "updated")),
-        sender=_first_text(element, "sender"), language=_first_text(info, "language"),
+        issued_at=header.get("sent"),
+        sender=header.get("sender", ""), language=_first_text(info, "language"),
     )
     return _attach_cap_infos(record, tuple(resolved), now=dt_util.utcnow())
 
 
-def _parse_atom_entries(text: str, lat: float, lon: float) -> tuple[list[AutoWarningRecord], list[str], int]:
+def _xml_id(element, name):
+    ids = [(item.text or "").strip() for item in element if _local_name(item.tag) == name]
+    return len(ids) == 1 and bool(ids[0])
+
+
+def _cap_header(element):
+    """Normalize direct CAP fields. Atom id and updated are not CAP fields."""
+    fields = {}
+    aliases = {"message_type": "msgType", "messageType": "msgType", "msg_type": "msgType",
+               "reference": "references"}
+    allowed = {
+        "status": {"actual", "exercise", "system", "test", "draft"},
+        "scope": {"public", "restricted", "private"},
+        "msgType": {"alert", "update", "cancel", "ack", "error"},
+    }
+    for child in element:
+        name = _local_name(child.tag)
+        key = aliases.get(name, name)
+        if key not in {"identifier", "sender", "sent", "references", *allowed}:
+            continue
+        value = (child.text or "").strip()
+        if not value or len(child):
+            raise ValueError("Invalid CAP header field")
+        if key in allowed:
+            value = value.lower()
+            if value not in allowed[key]:
+                raise ValueError("Invalid CAP envelope code")
+        elif key == "sent":
+            value = _cap_time(value)
+            if value is None:
+                raise ValueError("Invalid CAP transmission time")
+        elif key == "references":
+            entries = []
+            for item in value.split():
+                parts = item.split(",")
+                if len(parts) != 3 or not all(parts) or (stamp := _cap_time(parts[2])) is None:
+                    raise ValueError("Invalid CAP reference")
+                entries.append(f"{parts[0]},{parts[1]},{stamp.isoformat()}")
+            value = " ".join(sorted(set(entries)))
+        if key in fields and (key not in {"references", "msgType"} or fields[key] != value):
+            raise ValueError("Ambiguous CAP header")
+        fields[key] = value
+    return fields
+
+
+def _validate_withdrawal(element, header):
+    now = dt_util.utcnow()
+    if (not header.get("references") or not header.get("sender")
+            or not header.get("sent") or header["sent"] > now):
+        raise ValueError("Unconfirmed CAP withdrawal")
+    for ref in header["references"].split():
+        sender, _, sent = ref.split(",")
+        if sender != header["sender"] or _cap_time(sent) >= header["sent"]:
+            raise ValueError("Invalid CAP withdrawal target")
+    for section in [element, *(part for part in element if _local_name(part.tag) == "info")]:
+        seen = {}
+        for part in section:
+            key = _local_name(part.tag)
+            if key not in {"effective", "onset", "expires"}:
+                continue
+            stamp = _cap_time((part.text or "").strip())
+            if (stamp is None or len(part) or (key in seen and seen[key] != stamp)
+                    or (stamp <= now if key == "expires" else stamp > now)):
+                raise ValueError("Invalid or inactive CAP withdrawal")
+            seen[key] = stamp
+
+
+def _link_areas(element):
+    """Comparable footprint fields of an otherwise bare CAP link."""
+    keys = set()
+    for part in element.iter():
+        kind = _local_name(part.tag)
+        if kind in {"polygon", "circle"}:
+            keys.add((kind, " ".join((part.text or "").split())))
+        elif kind == "geocode":
+            keys.add((kind, tuple((_local_name(c.tag), (c.text or "").strip()) for c in part)))
+    return frozenset(keys)
+
+
+def _atom_plan(text: str, lat: float, lon: float):
+    """Distinguish locally relevant links from unresolved code lookups."""
     root = ET.fromstring(text)
-    records: list[AutoWarningRecord] = []
-    cap_links: list[str] = []
-    unresolved = 0
-    for entry in root.iter():
-        if _local_name(entry.tag) != "entry":
+    if root.tag not in ("feed", "{http://www.w3.org/2005/Atom}feed"):
+        raise ValueError("Invalid MeteoAlarm feed")
+    records, links, deferred, fallback, expected = [], {}, {}, {}, {}
+    unresolved = int(bool((root.text or "").strip()))
+    for entry in root:
+        kind = _local_name(entry.tag)
+        if kind != "entry":
+            if kind not in {"author", "category", "contributor", "generator", "icon", "id",
+                            "link", "logo", "rights", "subtitle", "title", "updated"}:
+                unresolved += 1
+            continue
+        if (entry.tag not in ("entry", "{http://www.w3.org/2005/Atom}entry")
+                or not _xml_id(entry, "id")):
+            unresolved += 1
             continue
         unknown = False
         try:
-            record = _cap_element_record(entry, provider="meteoalarm_auto", lat=lat, lon=lon)
+            header = _cap_header(entry)
+            record = _cap_element_record(entry, provider="meteoalarm_auto", lat=lat, lon=lon, header=header)
         except UnresolvedWarningArea:
             record, unknown = None, True
-        # Linked CAP contains full instructions/localizations missing in Atom.
-        links = [str(item.attrib.get("href") or "").strip() for item in entry.iter()
-                 if _local_name(item.tag) == "link" and (
-                     "cap" in str(item.attrib.get("type") or "").lower()
-                     or "cap" in str(item.attrib.get("rel") or "").lower()
-                     or str(item.attrib.get("href") or "").lower().endswith((".xml", ".cap")))]
-        if (record is not None or unknown) and links:
-            cap_links.append(links[0])
+        except (ValueError, TypeError, OverflowError):
+            unresolved += 1
+            continue
+        targets = [str(item.attrib.get("href") or "").strip() for item in entry.iter()
+                   if _local_name(item.tag) == "link" and (
+                       "cap" in str(item.attrib.get("type") or "").lower()
+                       or "cap" in str(item.attrib.get("rel") or "").lower()
+                       or str(item.attrib.get("href") or "").lower().endswith((".xml", ".cap")))]
+        if (record is not None or unknown) and targets:
+            url = targets[0]
+            # A bare Atom link may point to a complete alert in its own right.
+            # A content-bearing summary needs an independent association.
+            summary = any(_local_name(child.tag) in {
+                "event", "instruction", "description", "headline", "severity", "info", "summary", "title"
+            } for child in entry)
+            parts = _link_areas(entry) if "identifier" not in header else None
+            expected.setdefault(url, []).append((header, summary, parts))
+            if unknown and any(_local_name(part.tag) == "geocode" for part in entry.iter()):
+                deferred[url] = None
+            else:
+                links[url] = None
+            if record is not None:
+                fallback.setdefault(url, []).append(record)
         elif record is not None:
             records.append(record)
         elif unknown:
             unresolved += 1
-    return records, list(dict.fromkeys(cap_links)), unresolved
+    return records, list(links), unresolved, [url for url in deferred if url not in links], fallback, expected
 
 
-def _parse_cap_document(text: str, lat: float, lon: float) -> AutoWarningRecord | None:
+def _parse_atom_entries(text: str, lat: float, lon: float) -> tuple[list[AutoWarningRecord], list[str], int]:
+    records, links, unresolved, deferred, _, _ = _atom_plan(text, lat, lon)
+    return records, links + deferred, unresolved
+
+
+def _parse_cap_document(text: str, lat: float, lon: float, expected=()) -> AutoWarningRecord | None:
     root = ET.fromstring(text)
-    return _cap_element_record(root, provider="meteoalarm_auto", lat=lat, lon=lon)
+    if (root.tag not in ("alert",
+                         "{urn:oasis:names:tc:emergency:cap:1.2}alert",
+                         "{urn:oasis:names:tc:emergency:cap:1.1}alert")
+            or not _xml_id(root, "identifier")):
+        raise ValueError("Invalid CAP alert")
+    header = _cap_header(root)
+    if expected:
+        # A non-CAP error page, nested alert or malformed validity must not
+        # poison the cache or count as an exclusion of the Atom evidence.
+        if any(_local_name(part.tag) in {"alert", "html", "error"} for part in root):
+            raise ValueError("Invalid CAP content")
+        for field in root.iter():
+            if (_local_name(field.tag) in {"effective", "onset", "expires"}
+                    and (len(field) or _cap_time((field.text or "").strip()) is None)):
+                raise ValueError("Invalid CAP detail time")
+        for atom, summary, parts in expected:
+            for key in ("identifier", "sender", "sent", "references", "msgType", "scope", "status"):
+                if key in atom and key in header and atom[key] != header[key]:
+                    raise ValueError("CAP detail contradicts Atom envelope")
+            # Atom's own id (often an URL) does not identify a CAP message.
+            # For a link-only entry the explicitly designated CAP document is
+            # primary. It may never turn an unassociated summary into a clear.
+            if not atom.get("identifier") and (
+                summary or "sender" in atom or "sent" in atom or (parts and not parts.issubset(_link_areas(root)))
+                or header.get("msgType") in {"update", "cancel"}
+            ):
+                raise ValueError("CAP detail lacks an unambiguous association")
+            if (header.get("status", "actual") != "actual" or header.get("scope", "public") != "public"
+                    or any(key in atom and key not in header for key in ("sender", "sent", "references"))
+                    or (atom.get("msgType", "alert") != header.get("msgType", "alert")
+                        and ("msgType" in atom or header.get("msgType") == "cancel"))):
+                raise ValueError("Incomplete or inactive CAP detail")
+    return _cap_element_record(root, provider="meteoalarm_auto", lat=lat, lon=lon, header=header)
+
+
+def _warning_identity(record: AutoWarningRecord):
+    """CAP message identity is scoped to the sender and send time."""
+    return record.provider_domain, record.sender, record.warning_id, record.issued_at
+
+
+def _superseded(record):
+    """Resolve CAP Update/Cancel references by issuer, identifier and instant."""
+    if record.msg_type.lower() not in ("update", "cancel"):
+        return set()
+    if not record.sender or not record.issued_at or not isinstance(record.references, str):
+        return set()
+    result = set()
+    for ref in record.references.split():
+        parts = ref.split(",")
+        if len(parts) != 3 or parts[0] != record.sender or not parts[1]:
+            return set()
+        stamp = _cap_time(parts[2])
+        if stamp is None or stamp >= record.issued_at:
+            return set()
+        result.add((record.provider_domain, parts[0], parts[1], stamp))
+    return result
 
 
 def _safe_meteoalarm_url(url: str) -> bool:
@@ -2903,42 +3218,211 @@ async def _fetch_meteoalarm_warnings(
     location: EffectiveLocation, country: str, state: AutoProviderState,
 ) -> AutoWarningData:
     slug = _METEOALARM_COUNTRIES[country]
-    text = await _get_text(session, _METEOALARM_FEED.format(slug=slug))
-    records, links, unresolved = await hass.async_add_executor_job(
-        _parse_atom_entries, text, location.latitude, location.longitude
-    )
-    now = dt_util.utcnow()
-    limit = asyncio.Semaphore(4)
+    store = request_regions(hass)
+    try:
+        text = await _get_text(session, _METEOALARM_FEED.format(slug=slug))
+    except Exception:
+        store.feed_offline = True
+        raise
+    if store.feed_offline:
+        store.feed_offline = False
+        if store.failures:
+            store.retry_at = 0
+            store.request(hass)
+    # A previous installation can serve the very first feed offline. Wait
+    # only for local inspection, never for a network transfer or a rebuild.
+    if store.inspected is not None:
+        await store.inspected.wait()
+    if store.task and store.task.done() and store.retry_at:
+        await read_regions(hass)
+    return await _resolve_feed(hass, session, location, country, state, store, text, dt_util.utcnow())
 
-    async def resolve(url: str) -> AutoWarningRecord | None:
-        if not _safe_meteoalarm_url(url):
-            raise UnresolvedWarningArea("untrusted CAP link")
-        cached = state.meteoalarm_cache.get(url)
-        if cached and _fresh(cached[0], timedelta(minutes=5), now):
-            cap_text = cached[1]
+
+def _merge_variants(records, now):
+    """Combine confirmed local evidence without mixing its scopes or time limits."""
+    grouped = {}
+    for item in records:
+        record = replace(item, evidence_at=now)
+        group = grouped.setdefault(_warning_identity(record), [])
+        if record not in group:
+            group.append(record)
+    unique, retired, conflicts = {}, set(), 0
+    for identity, group in grouped.items():
+        disputed = len(group) > 1
+        if disputed:
+            conflicts += 1
+            # A conflicting variant is no authority for a withdrawal. Preserve
+            # every independently located active info, in a stable order.
+            group = sorted((r for r in group if r.msg_type.lower() != "cancel"), key=repr)
+            if not group:
+                continue
+        record = group[0]
+        if len(group) > 1:
+            blocks = []
+            for item in group:
+                if item.info_blocks:
+                    for block in item.info_blocks:
+                        blocks.append(replace(block, index=len(blocks)))
+                else:
+                    fields = {k: getattr(item, k) for k in (
+                        "headline", "event", "instruction", "description", "severity", "language",
+                        "effective", "expires", "onset", "event_end", "parameters", "event_codes",
+                    )}
+                    blocks.append(CAPInfo(len(blocks), item.language, fields, True, item.area_altitude,
+                                          item.area_ceiling, item.area_restriction_unknown))
+            record = _attach_cap_infos(replace(record), blocks, now=now)
+        if not disputed and record.msg_type.lower() in ("update", "cancel"):
+            refs = _superseded(record)
+            if (not refs or record.timing_uncertain or record.issued_at > now
+                    or (record.effective and record.effective > now)):
+                conflicts += 1
+                if record.msg_type.lower() == "cancel":
+                    continue
+            else:
+                retired.update(refs)
+        unique[identity] = record
+    for key in retired:
+        unique.pop(key, None)
+    return list(unique.values()), retired, conflicts
+
+
+def _read_details(plan, documents, lat, lon, now):
+    records, links, unresolved, deferred, fallback, expected = plan
+    verified = {}
+    for url in links + deferred:
+        try:
+            if not documents.get(url):
+                raise ValueError("Missing CAP document")
+            record = _parse_cap_document(documents[url], lat, lon, expected[url])
+        except (ValueError, TypeError, ET.ParseError, OverflowError):
+            records.extend(fallback.get(url, ()))
+            unresolved += 1
         else:
-            async with limit:
-                cap_text = await _get_text(session, url)
-            # Cache raw CAP, never a location-filtered record or a failed fetch.
-            state.meteoalarm_cache[url] = (now, cap_text)
-        return await hass.async_add_executor_job(
-            _parse_cap_document, cap_text, location.latitude, location.longitude
-        )
+            verified[url] = documents[url]
+            if record is not None:
+                records.append(record)
+    unique, retired, conflicts = _merge_variants(records, now)
+    return unique, retired, unresolved + conflicts, verified
 
-    if links:
-        linked = await asyncio.gather(*(resolve(url) for url in links), return_exceptions=True)
-        records.extend(item for item in linked if isinstance(item, AutoWarningRecord))
-        unresolved += sum(isinstance(item, Exception) for item in linked)
-    state.meteoalarm_cache = {
-        key: value for key, value in state.meteoalarm_cache.items()
-        if _fresh(value[0], timedelta(hours=2), now)
-    }
-    unique = {record.warning_id: record for record in records}
+
+async def _resolve_feed(hass, session, location, country, state, store, text, now, saved=None):
+    """Prioritize known targets. Refilter raw text after an atomic map swap."""
+    point = location.latitude, location.longitude
+    documents = dict(saved or {})
+    cache_hits = set()
+    allowance = 4
+
+    async def fetch(url):
+        try:
+            if _safe_meteoalarm_url(url):
+                if url in deferred:
+                    # An optional, not-yet-located link must not consume the
+                    # entire startup budget of already verified warnings.
+                    async with asyncio.timeout(4):
+                        return await _get_text(session, url)
+                return await _get_text(session, url)
+        except Exception as exc:  # noqa: BLE001 - individual links can fail independently
+            _LOGGER.debug("MeteoAlarm detail unavailable (%s)", type(exc).__name__)
+        return None
+
+    # Only one edition can be installed per build. Bound retries even when
+    # another process repeatedly replaces the published file.
+    for _ in range(3):
+        edition = store.snapshot
+        plan = await hass.async_add_executor_job(regional_job(hass, _atom_plan), text, *point)
+        _, links, _, deferred, _, expected = plan
+        for url in links + deferred:
+            if session is not _LOCAL_RECHECK:
+                cached = state.meteoalarm_cache.get(url)
+                if (cached and _fresh(cached[0], timedelta(minutes=5), now)
+                        and len(cached) == 3 and cached[2] == expected[url]):
+                    if url not in documents:
+                        documents[url] = cached[1]
+                        cache_hits.add(url)
+        direct = [url for url in links if url not in documents]
+        pending = [url for url in deferred if url not in documents][:allowance]
+        if session is not _LOCAL_RECHECK:
+            for urls in (direct, pending):
+                for start in range(0, len(urls), 4):
+                    if edition != store.snapshot:
+                        break
+                    batch = urls[start:start + 4]
+                    if urls is pending:
+                        allowance -= len(batch)
+                    responses = await asyncio.gather(*(fetch(url) for url in batch))
+                    for url, raw in zip(batch, responses, strict=True):
+                        documents[url] = raw
+        if edition != store.snapshot:
+            continue
+        records, retired, unresolved, verified = await hass.async_add_executor_job(
+            regional_job(hass, _read_details), plan, documents, *point, now,
+        )
+        if edition == store.snapshot:
+            break
+    else:
+        raise UnresolvedWarningArea("Region database changed repeatedly")
+    if session is not _LOCAL_RECHECK:
+        # Never turn an HTTP 200 into a success entry before CAP validation.
+        # Reading the cache does not extend its original lifetime.
+        for url in links + deferred:
+            if url not in verified:
+                state.meteoalarm_cache.pop(url, None)
+            elif url not in cache_hits:
+                state.meteoalarm_cache[url] = (now, verified[url], expected[url])
+        state.meteoalarm_cache = {
+            key: value for key, value in state.meteoalarm_cache.items()
+            if _fresh(value[0], timedelta(hours=2), now)
+        }
     return AutoWarningData(
         provider_domain="meteoalarm_auto", fetched_at=now, available=not unresolved,
         country=country, safety_source_key=_safety_location_key("warning", location),
-        warnings=list(unique.values()), error="unresolved_warning_areas" if unresolved else None,
+        warnings=records, error="unresolved_warning_areas" if unresolved else None,
+        retired=retired, pending_feed=(text, now, edition, verified),
     )
+
+
+_LOCAL_RECHECK = object()
+
+
+async def recheck_after_install(hass, location, state, previous):
+    """Use only the original feed and raw details after a background install."""
+    if (not previous.pending_feed or not location.available
+            or previous.safety_source_key != _safety_location_key("warning", location)):
+        return None
+    text, received, edition, verified = previous.pending_feed
+    if not _fresh(received, timedelta(hours=1), dt_util.utcnow()):
+        return None
+    store = hass.data.get(REGION_STORE_KEY)
+    if not store or not store.snapshot or store.snapshot == edition:
+        return None
+    result = await _resolve_feed(
+        hass, _LOCAL_RECHECK, location, previous.country, state, store, text, received, verified,
+    )
+    # A subsequent edition may bring back an area absent from this one.
+    result.pending_feed[3].update(verified)
+    if previous.feed_outage:
+        # A map update is not a successful retry of a broken feed.
+        result.available = False
+        result.feed_outage = True
+        result.error = previous.error if not previous.source_availability else None
+    if previous.source_availability:
+        availability = {**previous.source_availability, "meteoalarm_auto": result.available}
+        errors = [part for part in (previous.error or "").split(";")
+                  if part and (previous.feed_outage or not part.startswith("meteoalarm_auto:"))]
+        if result.error:
+            errors.append("meteoalarm_auto:" + result.error)
+        result.warnings.extend(w for w in previous.warnings if w.provider_domain != "meteoalarm_auto")
+        result = replace(previous, warnings=result.warnings, source_availability=availability,
+                         pending_feed=result.pending_feed, retired=result.retired, feed_outage=result.feed_outage,
+                         available=all(availability.values()), error=";".join(errors) or None)
+    if not result.available and result.source_availability.get("meteoalarm_auto") is not True:
+        present = {_warning_identity(w) for w in result.warnings}
+        result.warnings.extend(w for w in previous.warnings
+                               if w.provider_domain == "meteoalarm_auto" and _warning_identity(w) not in present
+                               and _warning_identity(w) not in result.retired
+                               and w.evidence_at and w.evidence_at <= received
+                               and (not w.expires or w.expires > dt_util.utcnow()))
+    return result
 
 
 async def _fetch_auto_warning(

@@ -31,6 +31,8 @@ class AutomaticPolling:
         self.stopping = False
         self.ready = False
         self.generation = 0
+        self._watched_store = None
+        self._region_context = None
         self.locks = {name: asyncio.Lock() for name in PERIODS}
         self.start_lock = asyncio.Lock()
 
@@ -85,6 +87,10 @@ class AutomaticPolling:
                 self.hass, self._loop(name), f"Lüftungsassistent {name} {self.entry.entry_id}")
 
     async def _cancel_jobs(self):
+        if self._watched_store is not None:
+            self._watched_store.listeners.discard(self._region_changed)
+            self._watched_store = None
+            self._region_context = None
         tasks = list(self.tasks.values())
         self.tasks.clear()
         for task in tasks:
@@ -168,6 +174,57 @@ class AutomaticPolling:
         if self.ready and not self.stopping and self.location.available:
             await self._job("forecast", deadline=self.pacer.clock() + 30)
 
+    def _watch_regions(self):
+        """One listener per active location, including later offline installs."""
+        self._region_context = (self.generation, self.location)
+        store = self.hass.data.get(ap.REGION_STORE_KEY)
+        if store is not self._watched_store:
+            if self._watched_store is not None:
+                self._watched_store.listeners.discard(self._region_changed)
+            self._watched_store = store
+            if store is not None:
+                store.listeners.add(self._region_changed)
+        self._region_changed()
+
+    def _region_changed(self):
+        store = self._watched_store
+        state = ap._state(self.hass, self.entry)
+        result = state.warning
+        if self._region_context != (self.generation, self.location):
+            return
+        generation, location = self._region_context
+        if (self.stopping or not result or not result.pending_feed or not store
+                or not store.snapshot or store.snapshot == result.pending_feed[2]):
+            return
+
+        def current():
+            return (not self.stopping and generation == self.generation and self.location == location
+                    and state.warning is result and self._watched_store is store)
+
+        async def recheck():
+            async with self.locks["warnings"]:
+                if not current():
+                    return
+                try:
+                    updated = await ap.recheck_after_install(self.hass, location, state, result)
+                except (OSError, ValueError, TypeError) as exc:
+                    _LOGGER.debug("Region refresh unavailable: %s", type(exc).__name__)
+                    return
+                if updated is None or not current():
+                    return
+                state.warning = updated
+                if updated.available:
+                    state.part_updated_at["warnings"] = updated.fetched_at
+                    state.part_errors.pop("warnings", None)
+                elif updated.error:
+                    state.part_errors["warnings"] = updated.error
+                if self.ready:
+                    await self.publish()
+
+        self.tasks["region_recheck"] = self.entry.async_create_background_task(
+            self.hass, recheck(), "Lüftungsassistent local warning check",
+        )
+
     async def _job(self, name, *, bootstrap=False, deadline=None, keys=tuple(FIELDS)):
         if self.locks[name].locked():
             return True
@@ -184,8 +241,11 @@ class AutomaticPolling:
                 if name == "forecast":
                     ap._record_forecast_result(state, [], dt_util.utcnow(), "refresh_budget_exhausted", self.entry.title)
                 if name == "warnings" and state.warning is not None:
-                    state.warning = replace(state.warning, available=False, error="refresh_budget_exhausted",
+                    state.warning = replace(state.warning, available=False, feed_outage=True,
+                        error="refresh_budget_exhausted",
                         source_availability={key: False for key in state.warning.source_availability})
+                    if state.warning.pending_feed:
+                        self._region_changed()
                 if self.ready and not self.stopping:
                     await self.publish()
                 return False
@@ -196,6 +256,10 @@ class AutomaticPolling:
         state = ap._state(self.hass, self.entry)
         started = dt_util.utcnow()
         state.part_attempted_at[name] = started
+        if name == "forecast" and state.forecast_retry_at and state.forecast_retry_at <= started:
+            # Claim the expired deadline under the job lock before yielding.
+            # Success, failure and timeout all install their own next deadline.
+            state.forecast_retry_at = None
         session = self.pacer.job(name, PERIODS[name], deadline or self.pacer.clock() + PERIODS[name],
                                  bootstrap=bootstrap, urgent=name == "warnings")
         ok = False
@@ -216,14 +280,21 @@ class AutomaticPolling:
                 # An incomplete feed is an outage, never an all-clear.
                 previous = state.warning
                 if not result.available and previous is not None:
-                    present = {(w.provider_domain, w.warning_id, w.sender, w.issued_at) for w in result.warnings}
+                    if (not result.pending_feed and previous.pending_feed
+                            and result.source_availability.get("meteoalarm_auto") is False):
+                        result.pending_feed = previous.pending_feed
+                        result.feed_outage = True
+                    present = {ap._warning_identity(w) for w in result.warnings} | result.retired
                     for old in previous.warnings:
                         if ((result.source_availability.get(old.provider_domain) is False
                              or not result.source_availability)
-                                and (old.provider_domain, old.warning_id, old.sender, old.issued_at) not in present
+                                and ap._warning_identity(old) not in present
+                                and (not old.expires or old.expires > dt_util.utcnow())
                                 and ap._fresh(old.evidence_at or previous.fetched_at, timedelta(hours=1), dt_util.utcnow())):
                             result.warnings.append(old)
                 state.warning = result
+                if result.pending_feed:
+                    self._watch_regions()
                 ok = result.available
                 if ok:
                     state.part_updated_at[name] = result.fetched_at
@@ -297,7 +368,10 @@ class AutomaticPolling:
                     safety_source_key=ap._safety_location_key("warning", location),
                     warnings=list(previous.warnings) if previous else [], error=str(exc),
                     coverage=previous.coverage if previous else "none",
+                    pending_feed=previous.pending_feed if previous else None, feed_outage=True,
                     source_availability={domain: False for domain in previous.source_availability} if previous else {})
+                if state.warning.pending_feed:
+                    self._region_changed()
         finally:
             session.finish()
             if generation == self.generation:

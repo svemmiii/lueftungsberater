@@ -15,8 +15,8 @@ from homeassistant.util import dt as dt_util
 
 from .auto_providers import (
     AutoWarningData, AutoWarningRecord, EffectiveLocation, _as_float,
-    _cap_polygon_contains, _get_json, _geojson_contains_point,
-    _parse_dt, _point_in_polygon, _safety_location_key, _post_json,
+    _cap_footprint_match, _get_json, _geojson_contains_point,
+    _parse_dt, _point_in_polygon, _safety_location_key, _post_json, _warning_identity,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -99,7 +99,12 @@ def _at_record(item: dict[str, Any], location: EffectiveLocation) -> AutoWarning
         polygons = item.get("polygons") or []
         if not polygons:
             raise ValueError("AT-Alert unresolved area")
-        matched = any(_cap_polygon_contains(str(row.get("polygon") or ""), location.latitude, location.longitude) for row in polygons)
+        matched = _cap_footprint_match(
+            (str(row.get("polygon") or "") if isinstance(row, dict) else "" for row in polygons),
+            (), location.latitude, location.longitude,
+        )
+        if matched is None:
+            raise ValueError("AT-Alert unresolved CAP polygon")
     else:
         matched = any(_geojson_contains_point(shape, location.latitude, location.longitude) for shape in valid)
     if not matched:
@@ -170,21 +175,25 @@ async def combine_warning_sources(hass, session, location, country, weather_call
     domains = ["meteoalarm_auto", CIVIL_PROVIDERS[country]]
     results = await asyncio.gather(weather_call, fetch_civil_warnings(hass, session, location, country), return_exceptions=True)
     records, availability, errors = [], {}, []
+    pending = None
+    retired = set()
     for domain, result in zip(domains, results, strict=True):
         if isinstance(result, Exception):
             availability[domain] = False
             errors.append(f"{domain}:unavailable")
             _LOGGER.debug("Automatic warning source %s failed: %s", domain, result)
             continue
+        pending = result.pending_feed or pending
+        retired.update(result.retired)
         availability[domain] = result.available
         records.extend(result.warnings)
         if result.error:
             errors.append(f"{domain}:{result.error}")
-    unique = {(record.provider_domain, record.warning_id): record for record in records}
+    unique = {_warning_identity(record): record for record in records}
     return AutoWarningData(
         provider_domain="+".join(domains), fetched_at=dt_util.utcnow(),
         available=all(availability.values()), country=country,
         safety_source_key=_safety_location_key("warning", location),
         warnings=list(unique.values()), error=";".join(errors) or None,
-        coverage="civil_and_weather", source_availability=availability,
+        coverage="civil_and_weather", source_availability=availability, pending_feed=pending, retired=retired,
     )

@@ -1,5 +1,43 @@
 # Änderungen
 
+## v0.12.3 – Alpha
+
+- Der optionale Sensor „Lüftung“ zeigt wieder den Fensterzustand. Für die CO₂-Mindestlüftung zählt nur bestätigte Öffnungszeit. Nach einem Neustart wechselt eine laufende Sitzung nicht auf einen anderen Kontakt.
+- Verspätete GPS-Meldungen verdrängen keinen neueren Standort. Die Haltefrist läuft ab der ursprünglichen Messung.
+- Der Assistent prüft Warnungen und Entwarnungen anhand ihrer Identität und Wirksamkeit. Fehlerhafte Details blockieren den nächsten regulären Versuch nicht. Nach einem geprüften Wechsel der Geodaten wertet er vorhandene Meldungen lokal neu aus.
+- Schmale Karten lassen mehr Platz für Text und Fenstersymbole. Offene Dialoge prüfen die Remote-Freigabe erneut. Lokaler Regenkontakt, aktuelle Bewertung und Vorhersage zeigen jeweils die passende Quelle.
+
+- NINA löst deutsche Kreiswarngebiete vom ersten Start an lokal auf. Ein unvollständiger Feed kann eine bestätigte Schließanweisung nicht allein durch eine Lücke aufheben.
+- Im Wohnmobil bleiben Warnungen bei unverändertem GPS-Punkt während der Haltefrist verfügbar. Der Kreis wird für jeden übernommenen Punkt präzise geprüft.
+- Der Assistent folgt der ausgewählten Fensteridentität. Unbeobachtete Zeit bei Unterbrechungen verlängert die Lüftungsdauer nicht mehr.
+- Remote-Karten ziehen alte Anweisungen bei einem Ausfall zurück. Konfigurierte Außenmesswerte bleiben sichtbar und das Regenfeld kann den aktuellen Zustand zeigen.
+
+- Eine defekte Teilfläche kann einen gültigen Standorttreffer in einer anderen Teilfläche nicht mehr verdecken. Ohne bestätigten Treffer bleibt ein unvollständig prüfbares Gebiet ungeklärt.
+- Die Warnungsverarbeitung prüft alle Angaben zur Wahl zwischen Polygon und Gebietskennung. Bei Widersprüchen trifft sie keine willkürliche Auswahl. Sie erkennt auch selbstschneidende Polygone mit einer rechnerischen Fläche ungleich null.
+
+- Die Ländererkennung funktioniert ohne Internet. Bei aktiver MeteoAlarm-Nutzung wird die geprüfte Ausgabe vom 13.11.2026 mit 2.019 Warngebieten und 1.811 Zuordnungen einmalig vom offiziellen Projekt geladen. Die lokale Datenbank bleibt außerhalb des HACS-Verzeichnisses erhalten. Es gibt keine neuen Einstellungen.
+- Unklare Gebiete bleiben als technische Unsicherheit sichtbar. Die 71 früher ins Leere führenden Verweise bleiben ungeklärt. Der [Entwicklungsbericht](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) beschreibt die Korrekturen gegenüber RECHECK.
+
+- Fensterereignisse werden mit ihrer tatsächlichen Zeit verarbeitet. Schließt das letzte Fenster nach 4 Minuten und 59 Sekunden, bleibt die Lüftung auch bei verspäteter Verarbeitung abgebrochen. Eine echte Schließlücke trennt zwei Sitzungen.
+- Das Fenstersymbol rechts auf der Raumkarte zeigt den Kontaktzustand und schaltet die Details um. Die gespeicherte Ansicht bleibt im Browserprofil erhalten.
+- Technische Hinweise sind auch in Begründungen, Warnungszusätzen und der Historie gelb und punktiert unterstrichen. Amtliche Originaltexte behalten ihr bisheriges Aussehen.
+- Freigegebene Remote-Räume melden konfigurierte Messfelder ohne lokale Quell-IDs. Bei einem fehlgeschlagenen Abruf zeigt die Karte keinen alten Fensterzustand als bestätigt an.
+
+- Der Mindestabstand regulärer HTTP-Abrufe gilt auch dann, wenn Hintergrundaufgaben verspätet starten. Dringende Warnungen, die erste Datenabfrage und die bestehenden Fristen behalten ihre Ausnahmen.
+- Die Raumbewertung prüft unveränderte Messreihen und Lüftungsgründe seltener mehrfach. Neue Messwerte, Zeitabläufe und Warnungen bleiben sofort wirksam. Vorhandene Speicherstände bleiben lesbar.
+- Die Paketprüfung erlaubt die Länderkarte von Natural Earth und die DWD-Kreiswarngebiete. Die beiden früheren GZIP-Sammlungen und die vollständigen Warngebietsverzeichnisse sind aus dem Archiv entfernt.
+- Das Standortlernen erkennt bei jedem Schadstoff auch ungewöhnlich niedrige Messwerte. Für einen Hinweis auf günstige Außenluft bleiben die absolute Belastung und die vorhandenen Schutzregeln maßgeblich.
+- Die Raumkarte zeigt im stündlichen Wechsel bis zu drei relevante Gründe. Neue Fensterempfehlungen, Sperren, Warnungen und Entwarnungen werden sofort berücksichtigt. Die Quelle bestimmt die Begründung auch für entfernte Räume.
+- Schwankende oder fehlende Messwerte lassen den Begründungstext nicht mehr hin und her springen. Entfällt ein Grund, kann die Karte einmal zu einem neutralen Hinweis wechseln. Der ursprüngliche Stundenwechsel bleibt erhalten. Das gilt auch für die Standardtexte.
+- Motorisierte Dachfenster und andere manuell gewählte `cover`-Entitäten lassen sich zusammen mit binären Fensterkontakten auswerten. Es gibt keine automatische Ansteuerung.
+- Der optionale Binärsensor **Lüftung empfohlen** gibt pro lokalem Raum die abschließende Empfehlung der Raumluft-Ampel aus. Er ist standardmäßig deaktiviert.
+- Technische Ausfälle und weiterverwendete Daten sind in den Karten einheitlich gekennzeichnet.
+- Zwei Ruff-F402-Befunde bei Warnungsreferenzen und eine doppelte Wetterwiederholung bei verzögerten Antworten wurden behoben. Der Test für diese Situation berücksichtigt die simulierte Wartezeit von Home Assistant.
+
+Vielen Dank an @shennig84 für den Vorschlag, Cover als Fensterkontakte zu unterstützen ([#1](https://github.com/svemmiii/lueftungsberater/issues/1)).
+
+[Entwicklungsbericht](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) · [English release notes](docs/RELEASE-NOTES-v0.12.3.md)
+
 ## v0.12.2
 
 - Fehlende, unplausible und abgelaufene CAMS-Werte werden einzeln erkannt. Gültige Messgrößen und ihre originalen Zeitstempel bleiben bei Teilausfällen nutzbar. Für eine zusammenhängende Teillücke gibt es höchstens einen zusätzlichen gebündelten Abruf.

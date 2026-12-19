@@ -27,6 +27,8 @@ async def benchmark():
     from custom_components.lueftungsberater.location import EffectiveLocation
 
     location = EffectiveLocation(50.8, 6.03, None, "DE", "home", datetime.now(timezone.utc))
+    if hasattr(regions, "Snapshot"):
+        regions._DATABASE = Path(os.environ["LB_REGION_DB"]).resolve()
     with closing(regions._connect()) as db:
         keys = db.execute("SELECT key FROM region ORDER BY length(geometry), key LIMIT 60").fetchall()
     codes = [r[0].split("|", 1) for r in keys]

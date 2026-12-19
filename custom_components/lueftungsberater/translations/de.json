@@ -274,7 +274,7 @@
             "indoor_temperature": "Innentemperatur",
             "indoor_humidity": "Innenluftfeuchtigkeit",
             "co2_entity": "CO₂ (optional)",
-            "window_entities": "Fenster/Türen (optional)",
+            "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
             "climate_entity": "Climate-Entity für Solltemperatur (optional)",
             "target_temperature": "🌡️ Fallback-Solltemperatur",
             "surface_temperature": "Kalte/kritische Oberflächentemperatur für Feuchteschutz (optional)",
@@ -341,7 +341,7 @@
               "name": "🪟 Fenster & Türen",
               "description": "Optional. Damit erkennt der Lüftungsassistent laufende Lüftungen und kann sie nach einem Neustart fortführen.",
               "data": {
-                "window_entities": "Fenster/Türen (optional)",
+                "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
                 "passive_ventilation": "Passive Belüftung vorhanden (optional)"
               },
               "data_description": {
@@ -371,7 +371,7 @@
             "indoor_temperature": "Innentemperatur",
             "indoor_humidity": "Innenluftfeuchtigkeit",
             "co2_entity": "CO₂ (optional)",
-            "window_entities": "Fenster/Türen (optional)",
+            "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
             "climate_entity": "Climate-Entity für Solltemperatur (optional)",
             "target_temperature": "🌡️ Fallback-Solltemperatur",
             "surface_temperature": "Kalte/kritische Oberflächentemperatur für Feuchteschutz (optional)",
@@ -439,7 +439,7 @@
               "name": "🪟 Fenster & Türen",
               "description": "Optional. Damit erkennt der Lüftungsassistent laufende Lüftungen und kann sie nach einem Neustart fortführen.",
               "data": {
-                "window_entities": "Fenster/Türen (optional)",
+                "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
                 "passive_ventilation": "Passive Belüftung vorhanden (optional)"
               },
               "data_description": {
@@ -602,6 +602,9 @@
     "binary_sensor": {
       "critical_danger": {
         "name": "Kritische Gefahr"
+      },
+      "ventilation_recommended": {
+        "name": "Lüftung empfohlen"
       }
     }
   },
@@ -986,6 +989,12 @@
     "ui_setup_description": "Wähle im visuellen Editor einen Lüftungsassistent-Raum aus.",
     "ui_entity_missing": "Raum {entity} nicht gefunden. Prüfe die Raumauswahl im Karteneditor.",
     "ui_window_open_since": "Fenster/Tür gerade offen · seit {duration}",
+    "ui_window_value_open": "Offen",
+    "ui_window_value_closed": "Geschlossen",
+    "ui_window_status_open": "Fenster offen",
+    "ui_window_status_closed": "Fenster geschlossen",
+    "ui_window_status_unknown": "Fensterzustand unbekannt",
+    "ui_window_status_none": "Keine Fensterkontakte eingerichtet",
     "ui_window_open": "Fenster/Tür gerade offen",
     "ui_window_minute": "Minute",
     "ui_window_minutes": "Minuten",
@@ -1107,6 +1116,12 @@
     "ui_metric_wind": "Wind",
     "ui_metric_gust": "Böen",
     "ui_metric_rain": "Regen",
+    "ui_metric_rain_sensor": "Regensensor",
+    "ui_metric_rain_missing": "Regensensor nicht verfügbar",
+    "ui_metric_radar": "DWD-Radar",
+    "ui_metric_wet": "Aktuell Regen",
+    "ui_metric_dry": "Aktuell kein Regen",
+    "ui_window_partial_outage": "Ein weiterer Fensterkontakt ist nicht verfügbar.",
     "ui_metric_yes": "Erhöht",
     "ui_metric_no": "Unauffällig",
     "ui_editor_rooms_hint": "Installationen und Räume können einzeln ein- oder ausgeblendet und mit den Pfeilen sortiert werden. Neue lokale Räume werden automatisch erkannt; neue Remote-Räume werden erst nach Auswahl in der Remote-Verbindung übernommen.",
@@ -1212,6 +1227,28 @@
     "clock_pm": "PM",
     "ui_history_hours_short": "{count} h",
     "ui_history_days_short": "{count} T",
-    "pollutant_index": "{pollutant}-Index"
+    "pollutant_index": "{pollutant}-Index",
+    "hourly_inside_co2": "Der CO₂-Wert im Raum ist erhöht.",
+    "hourly_inside_air": "Die Schadstoffbelastung im Raum ist erhöht.",
+    "hourly_surface": "An der gemessenen Oberfläche besteht Schimmelrisiko.",
+    "hourly_humidity": "Die Luftfeuchtigkeit im Raum ist hoch.",
+    "hourly_dry": "Die Raumluft ist zu trocken.",
+    "hourly_temperature": "Die Raumtemperatur weicht deutlich vom Sollwert ab.",
+    "hourly_pm2_5": "Draußen ist die Feinstaubbelastung durch PM2,5 erhöht.",
+    "hourly_pm10": "Draußen ist die Feinstaubbelastung durch PM10 erhöht.",
+    "hourly_no2": "Draußen ist die Stickstoffdioxidbelastung erhöht.",
+    "hourly_o3": "Draußen ist die Ozonbelastung erhöht.",
+    "hourly_outside_air": "Die Außenluft ist mit Schadstoffen belastet.",
+    "hourly_outside_co2": "Die Außenluft enthält mehr CO₂ als die Raumluft.",
+    "hourly_outside_humidity": "Lüften würde zusätzliche Feuchtigkeit hereinbringen.",
+    "hourly_outside_temperature": "Beim Lüften würde sich die Raumtemperatur weiter vom Sollwert entfernen.",
+    "hourly_changed": "Als dieser Hinweis erschien, war der Wert auffällig.",
+    "hourly_routine": "Seit mindestens einem Tag wurde keine bestätigte Lüftung erfasst.",
+    "hourly_opportunity": "Lüften ist bereits sinnvoll. Die gemessene Außenluft ist am Standort ungewöhnlich wenig belastet.",
+    "hourly_useful": "Unter den aktuellen Bedingungen kann Lüften das Raumklima verbessern.",
+    "hourly_closed": "Unter den aktuellen Bedingungen überwiegt kein Vorteil des Lüftens.",
+    "hourly_finish": "Weiteres Lüften bringt aktuell keinen eindeutigen Vorteil.",
+    "hourly_watch": "Ob Lüften hilft, hängt vom weiteren Verlauf der Messwerte ab.",
+    "hourly_neutral": "Die aktuellen Messwerte erfordern kein zusätzliches Lüften."
   }
 }

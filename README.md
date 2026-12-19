@@ -39,6 +39,8 @@ Du brauchst dafür keine komplette Sensorlandschaft: **Temperatur und Luftfeucht
 
 In der **Raumansicht** kann eine erfolglose Feuchtelüftung **Grün mit Schließempfehlung** ergeben, obwohl die Raumfeuchte noch erhöht ist. Das bedeutet nicht, dass die Feuchte behoben wäre. In der **Lüftungsampel** bedeutet Grün dagegen wie bisher, dass die Außenbedingungen zum Lüften günstig sind. Details stehen unter [laufender Lüftung und Fensterkontakten](docs/FUNKTIONEN.md#laufende-lüftung-und-fensterkontakte).
 
+Motorisierte Dachfenster kannst du in den Raumeinstellungen ausdrücklich als **Fensterkontakt** auswählen. Entitäten der Domain `cover` lassen sich mit binären Kontakten kombinieren. Der Assistent liest Zustand und gegebenenfalls Position aus. Er fährt keine Fenster oder Rollläden.
+
 ## In wenigen Schritten starten
 
 Der Lüftungsassistent ist im offiziellen HACS-Community-Katalog gelistet. Du musst das Repository nicht manuell hinzufügen.
@@ -70,6 +72,10 @@ Gelb signalisiert in der Raumluft-Ampel einen Hinweis oder eine Lüftungsmöglic
 
 Beide Darstellungen verwenden dieselbe Entscheidungslogik. Die Raumkarte erklärt zusätzlich, **warum** sie etwas empfiehlt. Eine echte Sicherheitssperre wird in Weiß mit einem **🔒** angezeigt und hat Vorrang vor normalen Lüftungsempfehlungen.
 
+Wenn mehrere wichtige Gründe zur Empfehlung passen, wechselt die Raumkarte stündlich zwischen höchstens drei davon. Ist ein Wert wieder unauffällig oder fehlt er, kann die Karte einmal darauf hinweisen, dass er zuvor auffällig war. Bis zum Ende der laufenden Stunde bleibt dieser Hinweis auch bei weiteren Schwankungen stehen. Messwerte, Störungen, geänderte Fensterempfehlungen, Warnungen und Entwarnungen siehst du weiterhin sofort. Das Standortlernen erkennt auch ungewöhnlich niedrige Schadstoffwerte. Allein dadurch entsteht kein Lüftungsbedarf.
+
+Für eigene Automationen kannst du beim jeweiligen lokalen Raum unter **Einstellungen → Geräte & Dienste → Entitäten** den standardmäßig deaktivierten Binärsensor **Lüftung empfohlen** aktivieren. Er ist bei einer konkreten Empfehlung zum Öffnen oder Weiterlüften an. Bei einer Sicherheitssperre ist er aus. Fehlt eine verlässliche Bewertung, ist er nicht verfügbar. **Der Sensor gibt eine Empfehlung und ersetzt keine vollständige Sicherheitssteuerung für motorisierte Fenster.**
+
 [**Mehr zur Entscheidungslogik →**](docs/FUNKTIONEN.md)
 
 ## Amtliche Warnungen und Fenstersicherheit
@@ -97,7 +103,7 @@ Automatische amtliche Quellen hängen vom Land ab: In Deutschland ist unter ande
 </p>
 <p align="center"><em>Übersicht mehrerer Standorte und Räume</em></p>
 
-- **Raumkarte:** Zeigt Empfehlung und Status im kompakten Modus. Bei Bedarf klappst du Gründe, Messwerte und Details aus. Nachtlüftungshinweise und aktive Sperren bleiben sichtbar. Im visuellen Editor lässt sich die Hintergrund-Deckkraft optional auf 0–100 % einstellen; ohne Änderung bleibt dein Theme erhalten.
+- **Raumkarte:** Zeigt Empfehlung und Status im kompakten Modus. Das Fenstersymbol rechts zeigt den Kontaktzustand und klappt bei einem Tipp die Details auf oder zu. Ein gelbes Fragezeichen bedeutet unbekannt, ein neutrales steht für einen Raum ohne Fensterkontakt. Nachtlüftungshinweise und aktive Sperren bleiben sichtbar. Im visuellen Editor lässt sich die Hintergrund-Deckkraft optional auf 0–100 % einstellen; ohne Änderung bleibt dein Theme erhalten.
 - **Übersicht:** Fasst mehrere Räume zusammen; die Detailkarte öffnet sich erst beim Antippen.
 - **Historienkarte:** Zeigt vorhandene Messwertverläufe. Optional können zusätzliche Historien ab der Aktivierung aufgezeichnet werden – frühere Werte werden nicht nachträglich erfunden.
 
@@ -106,6 +112,8 @@ Automatische amtliche Quellen hängen vom Land ab: In Deutschland ist unter ande
 In der Historie wählst du einen Zeitpunkt direkt im Graphen mit Maus oder Finger. Der Pfeil unter dem Graphen merkt sich, ob du die Einzelwerte im Alltag sehen möchtest. Am rechten Rand oder nach fünf Minuten ohne Interaktion kehrt die Karte zur Liveansicht zurück.
 
 ## Sprachen, Daten und Datenschutz
+
+Die Länderkarte und die 402 [Kreiswarngebiete des Deutschen Wetterdienstes](custom_components/lueftungsberater/assets/SOURCES.md) sind im Paket enthalten. NINA kann damit Teilgebiete einer deutschen Warnung schon beim ersten Start unterscheiden. Erst bei der ersten Nutzung von MeteoAlarm lädt Home Assistant einmalig zwei [geprüfte Originaldateien](custom_components/lueftungsberater/assets/SOURCES.md) mit zusammen rund 31,5 MB im Hintergrund. Hierfür werden keine Koordinaten mitgeschickt. Deutschland mit NINA allein und reine Remote-Empfänger benötigen diesen Download nicht. Vorhandene Installationen behalten ihre Einstellungen. Ein Neustart oder Ortswechsel lädt denselben gültigen Datenstand nicht erneut. [Details zu Aktualisierung und Ausfällen](docs/GEODATEN.md).
 
 Die Benutzeroberfläche und die eigenen Empfehlungen stehen auf **Deutsch, Englisch und Türkisch** zur Verfügung. Amtliche Originaltexte werden nicht automatisch übersetzt. Die Auswertung strukturierter Warnfelder ist von der Oberflächensprache getrennt; bei Freitexten hängt die Erkennung weiterhin von den unterstützten Sprachmodulen und Formulierungen ab.
 
@@ -127,8 +135,9 @@ Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. 
 | [Tailscale-Remote](docs/REMOTE.md) | Einrichtung, Berechtigungen, Datenschutz und Fehlerfälle |
 | [Häufige Fragen](docs/FEHLERBEHEBUNG.md) | Typische Probleme und Hinweise zur Fehlermeldung |
 | [Übersetzen](docs/UEBERSETZEN.md) | Sprachdateien, Profilsprache und Benachrichtigungen |
+| [Entwicklungsbericht v0.12.3 Alpha](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) | Begründungen, Fensterkontakte, Binärsensor, Geodaten, Laufzeiten und Grenzen |
 | [Entwicklungsbericht v0.12.2](docs/ENTWICKLUNGSBERICHT-v0.12.2.md) | Änderungen, Datenquellenrecherche, Tests, Messungen und Dateiliste |
-| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.12.2 |
+| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.12.3 |
 
 ## Probleme melden und mithelfen
 

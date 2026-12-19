@@ -34,6 +34,23 @@ _LOGGER = logging.getLogger(__name__)
 _UNKNOWN = {"unknown", "unavailable", "none", ""}
 
 
+def contact_value(entity_id: str, state: Any, previous: bool | None = None) -> bool | None:
+    """Read one explicit contact. Never infer motion from availability alone."""
+    value = getattr(state, "state", None)
+    if not entity_id.startswith("cover."):
+        return {"on": True, "off": False}.get(value)
+    if value not in ("open", "closed", "opening", "closing"):
+        return None
+    position = getattr(state, "attributes", {}).get("current_position")
+    valid = type(position) in (float, int) and 0 <= position <= 100
+    if value in ("opening", "closing"):
+        return position > 0 if valid else previous
+    opened = value == "open"
+    if valid and opened != (position > 0):
+        return None
+    return opened
+
+
 def tracker_signal(entry_id: str, subentry_id: str) -> str:
     return f"{DOMAIN}_{entry_id}_{subentry_id}_airing_update"
 
@@ -62,8 +79,18 @@ class RoomAiringTracker:
         self._configured_windows = tuple(subentry.data.get(CONF_WINDOWS, []) or [])
         self.windows = self._configured_windows
         self._window_aliases: dict[str, str] = {}
+        self._cover_states: dict[str, bool] = {}
+        self._cover_gaps: dict[str, datetime] = {}
+        self._unverified: set[str] = set()
+        self._unobserved = timedelta(0)
+        self._open_members: set[str] = set()
+        # The state machine can already contain the *next* change when HA
+        # delivers this event. Only advance one member of this snapshot per edge.
+        self._contacts: dict[str, Any] = {}
+        self._last_event_at: datetime | None = None
         self._window_identities: dict[str, tuple[Any, ...]] = {}
         self.open_since: datetime | None = None
+        self.resumed_from: datetime | None = None
         self.minimum_reached_at: datetime | None = None
         # Fallback routine anchor for a session that was definitely long enough
         # but whose real closing time could not be observed (for example after
@@ -164,6 +191,9 @@ class RoomAiringTracker:
             return 0
         if prev_unique is not None and prev_unique == new_unique:
             return 2
+        if prev_domain == "cover":
+            # Never adopt a similar shade based on its name or device.
+            return 0
         if (
             prev_device is not None
             and prev_device == new_device
@@ -188,9 +218,17 @@ class RoomAiringTracker:
 
     def _refresh_window_identities(self) -> None:
         registry = er.async_get(self.hass)
+        self._unverified = set()
         for configured, resolved in zip(self._configured_windows, self.windows, strict=False):
             identity = self._registry_identity(registry.async_get(resolved))
-            if identity is not None:
+            previous = self._window_identities.get(configured)
+            if previous and (not identity or not self._identity_match_rank(previous, identity)):
+                # Entity IDs can be re-used. Keep looking for the selected
+                # registry identity and never learn the replacement as ours.
+                self._unverified.add(resolved)
+                if resolved.startswith("cover."):
+                    self._cover_states.pop(resolved, None)
+            elif identity is not None:
                 self._window_identities[configured] = identity
 
     def _repair_missing_windows_from_registry(self) -> None:
@@ -207,6 +245,7 @@ class RoomAiringTracker:
         if not callable(values):
             return
 
+        self._refresh_window_identities()
         candidates = tuple(values())
         current = list(self.windows)
         occupied = set(current)
@@ -214,7 +253,7 @@ class RoomAiringTracker:
 
         for index, configured in enumerate(self._configured_windows):
             current_entity_id = current[index]
-            if registry.async_get(current_entity_id) is not None:
+            if current_entity_id not in self._unverified and registry.async_get(current_entity_id) is not None:
                 continue
             previous = self._window_identities.get(configured)
             if previous is None:
@@ -256,7 +295,7 @@ class RoomAiringTracker:
         resolved: list[str] = []
         for configured in self._configured_windows:
             alias = raw_aliases.get(configured)
-            if isinstance(alias, str) and alias and (
+            if isinstance(alias, str) and alias and alias.partition(".")[0] == configured.partition(".")[0] and (
                 self.hass.states.get(alias) is not None or registry.async_get(alias) is not None
             ):
                 self._window_aliases[configured] = alias
@@ -267,7 +306,8 @@ class RoomAiringTracker:
         self._refresh_window_identities()
 
     def _replace_window_entity(self, old_entity_id: str, new_entity_id: str) -> bool:
-        if old_entity_id == new_entity_id or old_entity_id not in self.windows:
+        if (old_entity_id == new_entity_id or old_entity_id not in self.windows
+                or old_entity_id.partition(".")[0] != new_entity_id.partition(".")[0]):
             return False
         current = list(self.windows)
         changed = False
@@ -281,9 +321,12 @@ class RoomAiringTracker:
         if not changed:
             return False
         self.windows = tuple(current)
+        if old_entity_id in self._cover_states:
+            self._cover_states[new_entity_id] = self._cover_states.pop(old_entity_id)
+        self._contacts.pop(old_entity_id, None)
+        self._contacts[new_entity_id] = self.hass.states.get(new_entity_id)
         self._subscribe_window_states()
         self._refresh_window_identities()
-        self._queue_save()
         self._async_window_changed(None)
         return True
 
@@ -297,9 +340,17 @@ class RoomAiringTracker:
         if not isinstance(entity_id, str):
             return
 
+        if entity_id in self.windows and action in {"create", "remove", "update"}:
+            was_unverified = entity_id in self._unverified
+            self._refresh_window_identities()
+            if was_unverified != (entity_id in self._unverified):
+                self._contacts[entity_id] = self.hass.states.get(entity_id)
+                self._async_window_changed(None)
+            return
         if action == "update":
             old_entity_id = data.get("old_entity_id")
-            if isinstance(old_entity_id, str) and old_entity_id in self.windows:
+            if (isinstance(old_entity_id, str) and old_entity_id in self.windows
+                    and old_entity_id not in self._unverified):
                 self._replace_window_entity(old_entity_id, entity_id)
             return
 
@@ -324,10 +375,10 @@ class RoomAiringTracker:
             # is not enough evidence that it was recreated. Never jump away from
             # a still-registered contact merely because another similar entity
             # appeared.
-            if registry.async_get(current) is not None:
+            if current not in self._unverified and registry.async_get(current) is not None:
                 continue
             current_state = self.hass.states.get(current)
-            if current_state is not None and current_state.state not in _UNKNOWN:
+            if current not in self._unverified and current_state is not None and current_state.state not in _UNKNOWN:
                 continue
             previous = self._window_identities.get(configured)
             if previous is None:
@@ -342,20 +393,59 @@ class RoomAiringTracker:
         if len(matches) == 1:
             self._replace_window_entity(matches[0], entity_id)
 
+    def contact(self, entity_id: str) -> bool | None:
+        if entity_id in self._unverified:
+            return None
+        return contact_value(entity_id, self._contacts.get(entity_id),
+                             self._cover_states.get(entity_id))
+
+    def _remember_cover(self, key: str) -> bool:
+        if key.startswith("cover."):
+            when = self._last_event_at or dt_util.utcnow()
+            if key in self._cover_gaps and when - self._cover_gaps[key] >= WINDOW_UNKNOWN_GRACE:
+                self._cover_states.pop(key, None)
+            opened = self.contact(key)
+            if opened is None:
+                self._cover_gaps.setdefault(key, when)
+            else:
+                self._cover_gaps.pop(key, None)
+            if opened is not None and opened != self._cover_states.get(key):
+                self._cover_states[key] = opened
+                return True
+        return False
+
+    def _open_keys(self) -> set[str]:
+        return {configured for configured, key in zip(self._configured_windows, self.windows, strict=True)
+                if self.contact(key) is True}
+
+    @property
+    def partial_outage(self) -> bool:
+        opened, known = self._contact_state()
+        return opened and not known
+
+    def _events_pending(self) -> bool:
+        # Even a close followed by a reopen to the same value replaces the
+        # State object. Never use the newer value to evaluate an earlier event.
+        return any(self._contacts.get(key) is not self.hass.states.get(key)
+                   for key in self.windows)
+
     def _contact_state(self) -> tuple[bool, bool]:
-        """Return (any_open, all_contacts_known)."""
-        if not self.windows:
-            return False, True
-        any_open = False
-        all_known = True
-        for entity_id in self.windows:
-            state = self.hass.states.get(entity_id)
-            if state is None or state.state in _UNKNOWN:
-                all_known = False
-                continue
-            if state.state == "on":
-                any_open = True
-        return any_open, all_known
+        """Return (any_open, all_contacts_known) at the last processed edge."""
+        values = [self.contact(key) for key in self.windows]
+        return any(values), None not in values
+
+    def _event_time(self, event: Event, now: datetime) -> datetime | None:
+        """Use HA event time or the update time (positions can change alone)."""
+        state = event.data.get("new_state")
+        stamp = getattr(event, "time_fired", None)
+        if stamp is None:
+            stamp = getattr(state, "last_updated", None)
+        if stamp is None and not event.data["entity_id"].startswith("cover."):
+            stamp = getattr(state, "last_changed", None)
+        if (not isinstance(stamp, datetime) or stamp.tzinfo is None or stamp > now
+                or (self._last_event_at is not None and stamp < self._last_event_at)):
+            return None
+        return stamp
 
     @property
     def data_status(self) -> str:
@@ -394,7 +484,12 @@ class RoomAiringTracker:
     def current_open_minutes(self) -> float | None:
         if self.open_since is None or not self.is_open:
             return None
-        return max(0.0, (dt_util.utcnow() - self.open_since).total_seconds() / 60.0)
+        # Downstream colour guards also read the elapsed minutes directly.
+        # Neither the grace period nor a later callback may add open time.
+        through = self._unknown_since
+        if through is None and self._events_pending():
+            through = self._last_event_at
+        return max(0.0, ((through or dt_util.utcnow()) - self.open_since - self._unobserved).total_seconds() / 60.0)
 
     @property
     def current_airing_qualified(self) -> bool:
@@ -495,6 +590,24 @@ class RoomAiringTracker:
         self._restore_window_identities(stored)
         self._restore_window_aliases(stored)
         self._repair_missing_windows_from_registry()
+        saved_covers = stored.get("cover_states")
+        last_check = _parse_dt(stored.get("contacts_checked_at") or stored.get("open_observed_at"))
+        if (isinstance(saved_covers, dict) and last_check is not None
+                and timedelta(0) <= now - last_check < WINDOW_UNKNOWN_GRACE):
+            self._cover_states = {key: saved_covers[key] for key in self.windows
+                                  if key.startswith("cover.") and key not in self._unverified
+                                  and type(saved_covers.get(key)) is bool}
+        if self.windows:
+            self._last_event_at = now
+            for key in self.windows:
+                self._contacts[key] = self.hass.states.get(key)
+                self._remember_cover(key)
+        self.last_session_closed_at = clamp_not_future(now, _parse_dt(stored.get("last_session_closed_at")))
+        aborted = stored.get("last_session_was_aborted")
+        self.last_session_was_aborted = aborted if type(aborted) is bool else None
+        duration = stored.get("last_session_duration_minutes")
+        if type(duration) in (int, float) and 0 <= duration < float("inf"):
+            self.last_session_duration_minutes = duration
         stored_open_since = clamp_not_future(now, _parse_dt(stored.get("open_since")))
         self.session_successful = bool(stored.get("session_successful")) and stored_open_since is not None
         stored_unknown_since = clamp_not_future(
@@ -504,8 +617,73 @@ class RoomAiringTracker:
             now, _parse_dt(stored.get("minimum_reached_at"))
         )
 
+        # Legacy stores have no observation timestamp. New stores preserve
+        # known elapsed time but cannot earn a first milestone during downtime.
+        previous_members = stored.get("open_members")
+        self._open_members = self._open_keys() if self.windows else set()
+        if (stored_open_since and not isinstance(previous_members, list)
+                and ("tracking_started_at" in stored or "window_identities" in stored
+                     or "open_observed_at" in stored or len(self.windows) != 1)):
+            # Before open_members, even a complete saved list of configured
+            # sensors did not identify which member was open. A single verified
+            # registry identity (including a rename) can establish continuity.
+            identities = stored.get("window_identities") or {}
+            same = False
+            if len(self.windows) == 1 and len(identities) == 1:
+                identity = next(iter(identities.values()))
+                current = self._registry_identity(er.async_get(self.hass).async_get(self.windows[0]))
+                same = bool(current and isinstance(identity, (list, tuple))
+                            and self._identity_match_rank(tuple(identity), current) == 2)
+            elif len(self.windows) == 1 and not identities and self._open_members:
+                # A live binary contact can span an integration reload even
+                # without a registry ID. A new or restored State is not proof.
+                key = self.windows[0]
+                state = self._contacts[key]
+                same = (not state.attributes.get("restored")
+                        and state.last_changed <= stored_open_since
+                        and not (stored.get("window_aliases") or {}).keys() - set(self._configured_windows))
+                if key.startswith("cover."):
+                    same = same or (isinstance(saved_covers, dict) and saved_covers == {key: True})
+            previous_members = list(self._configured_windows) if same else []
+
+        if stored_open_since and isinstance(previous_members, list):
+            members = {item for item in previous_members if isinstance(item, str)}
+            if not members.intersection(self._open_members or self._configured_windows):
+                if (stored_minimum_reached_at is not None
+                        and stored_minimum_reached_at >= stored_open_since + MIN_CONFIRMED_AIRING):
+                    self._remember_qualified_airing_seen_at(stored_minimum_reached_at)
+                stored_open_since = stored_minimum_reached_at = stored_unknown_since = None
+                self.session_successful = False
+            elif not self._open_members:
+                self._open_members = members
+        if stored_open_since:
+            skipped = stored.get("unobserved_seconds", 0)
+            elapsed = now - stored_open_since
+            if type(skipped) in (float, int) and 0 <= skipped <= elapsed.total_seconds():
+                self._unobserved = timedelta(seconds=skipped)
+            if "open_observed_at" in stored:
+                seen = _parse_dt(stored.get("open_observed_at"))
+                if not seen or not stored_open_since <= seen <= now:
+                    self._unobserved = elapsed
+                elif not stored_unknown_since:
+                    self._unobserved += now - seen
+            elif "window_identities" in stored or "tracking_started_at" in stored:
+                # The 0.12.2 store recorded the start, but no stop/last-seen
+                # time. Preserve that start and any proven five-minute latch.
+                proven = (stored_minimum_reached_at or stored_open_since) - stored_open_since
+                self._unobserved = elapsed - max(timedelta(0), min(elapsed, proven))
+
         any_open, all_known = self._contact_state()
         if any_open:
+            if stored_unknown_since and (not stored_minimum_reached_at
+                    or now >= stored_unknown_since + WINDOW_UNKNOWN_GRACE):
+                stored_open_since = None
+                stored_minimum_reached_at = None
+                self.session_successful = False
+            if stored_open_since is None:
+                self._unobserved = timedelta(0)
+            elif stored_unknown_since:
+                self._unobserved += now - stored_unknown_since
             self.open_since = stored_open_since or now
             self._unknown_since = None
             self.minimum_reached_at = self._valid_minimum_reached_at(
@@ -561,7 +739,13 @@ class RoomAiringTracker:
         # If HA stops while a qualified contact is still definitely ON, remember
         # the latest point at which that successful airing was actually observed.
         # This is only a routine fallback anchor; it is never a fabricated close.
-        if getattr(self, "minimum_reached_at", None) is not None:
+        # HA may have queued the last edge immediately before unload. Give
+        # its already-scheduled callback one turn before removing the listener.
+        if self._unsub_state and self._events_pending():
+            await asyncio.sleep(0)
+        if getattr(self, "open_since", None) is not None and not self._events_pending():
+            self._mark_minimum_reached_if_due(dt_util.utcnow())
+        if getattr(self, "minimum_reached_at", None) is not None and not self._events_pending():
             any_open, _all_known = self._contact_state()
             if any_open:
                 seen_at = dt_util.utcnow()
@@ -637,14 +821,16 @@ class RoomAiringTracker:
             return True
         return False
 
-    def _mark_minimum_reached_if_due(self, now: datetime) -> bool:
-        """Latch the five-minute milestone once, only while definitely open."""
-        if self.open_since is None or self.minimum_reached_at is not None:
+    def _mark_minimum_reached_if_due(self, now: datetime, *, at_edge: bool = False) -> bool:
+        """Only a timestamped edge may prove continuity ahead of queued events."""
+        if (self.open_since is None or self.minimum_reached_at is not None
+                or self._unknown_since is not None
+                or (not at_edge and self._events_pending())):
             return False
         any_open, _all_known = self._contact_state()
         if not any_open:
             return False
-        deadline = self.open_since + MIN_CONFIRMED_AIRING
+        deadline = self.open_since + MIN_CONFIRMED_AIRING + self._unobserved
         if now < deadline:
             return False
         self.minimum_reached_at = deadline
@@ -660,7 +846,7 @@ class RoomAiringTracker:
         any_open, _all_known = self._contact_state()
         if not any_open:
             return
-        deadline = self.open_since + MIN_CONFIRMED_AIRING
+        deadline = self.open_since + MIN_CONFIRMED_AIRING + self._unobserved
         now = dt_util.utcnow()
         if deadline <= now:
             if self._mark_minimum_reached_if_due(now):
@@ -675,7 +861,7 @@ class RoomAiringTracker:
         self._unsub_minimum = None
         if not self._active:
             return
-        changed = self._mark_minimum_reached_if_due(now)
+        changed = self._mark_minimum_reached_if_due(min(now, dt_util.utcnow()))
         if changed:
             self._queue_save()
             async_dispatcher_send(
@@ -701,16 +887,15 @@ class RoomAiringTracker:
             self._unknown_since = None
             return
 
-        duration = max(timedelta(0), end - self.open_since)
-        minimum_was_proven = self.minimum_reached_at is not None
-        continuously_known = self._unknown_since is None
+        through = min(self._unknown_since, end) if self._unknown_since else end
+        duration = max(timedelta(0), through - self.open_since - self._unobserved)
+        qualified = (
+            self.minimum_reached_at is not None and self.minimum_reached_at <= through
+        ) or (self._unknown_since is None and duration >= MIN_CONFIRMED_AIRING)
         self.last_session_duration_minutes = duration.total_seconds() / 60.0
-        self.last_session_was_aborted = not (minimum_was_proven or (continuously_known and duration >= MIN_CONFIRMED_AIRING))
+        self.last_session_was_aborted = not qualified
         self.last_session_closed_at = end if observed_close else None
-        if observed_close and (
-            minimum_was_proven
-            or (continuously_known and duration >= MIN_CONFIRMED_AIRING)
-        ):
+        if observed_close and qualified:
             self.last_confirmed_airing = end
             if self.session_successful:
                 self.last_successful_airing = end
@@ -733,7 +918,7 @@ class RoomAiringTracker:
     @callback
     def _async_unknown_grace_expired(self, now: datetime) -> None:
         self._unsub_unknown_grace = None
-        if not self._active:
+        if not self._active or self._events_pending():
             return
         any_open, all_known = self._contact_state()
         if (
@@ -757,6 +942,10 @@ class RoomAiringTracker:
 
     def _sync_timers(self) -> None:
         """Run timers only for states that can still change the recommendation."""
+        if self._events_pending():
+            # The last queued callback will reconcile timers. Never let a
+            # wall-clock deadline jump ahead of a still-undelivered transition.
+            return
         any_open, all_known = self._contact_state()
         if any_open and self.open_since is not None:
             self._cancel_unknown_grace()
@@ -815,58 +1004,82 @@ class RoomAiringTracker:
         )
 
     @callback
-    def _async_window_changed(self, _event: Event) -> None:
+    def _async_window_changed(self, event: Event | None) -> None:
         if not self._active:
             return
         now = dt_util.utcnow()
-        any_open, all_known = self._contact_state()
         changed = False
+        stamp = None
+        if event is not None:
+            key = event.data.get("entity_id")
+            if key not in self._contacts or "new_state" not in event.data:
+                return
+            stamp = self._event_time(event, now)
+            self._last_event_at = stamp or now
+            if stamp is not None:
+                # The previous snapshot was valid right up to this edge.
+                changed = self._mark_minimum_reached_if_due(stamp, at_edge=True)
+            self._contacts[key] = event.data["new_state"]
+            changed |= self._remember_cover(key)
+        else:
+            # Registry repair is an observation, never a physical close.
+            changed = True
+            for key in self.windows:
+                changed |= self._remember_cover(key)
 
+        when = stamp or now
+        if self._unknown_since and when >= self._unknown_since + WINDOW_UNKNOWN_GRACE:
+            self._finish_open_session(self._unknown_since, observed_close=False)
+            changed = True
+
+        any_open, all_known = self._contact_state()
         if any_open:
+            members = self._open_keys()
+            if self._unknown_since and self._open_members and not members.intersection(self._open_members):
+                self._finish_open_session(self._unknown_since, observed_close=False)
+            changed |= self._open_members != members
+            self._open_members = members
             if self.open_since is None:
-                self.open_since = now
+                self._unobserved = timedelta(0)
+                self.open_since = when
+                self.resumed_from = None
                 self.minimum_reached_at = None
                 self.session_successful = False
                 changed = True
             if self._unknown_since is not None:
+                # A short outage keeps the effective open state. It cannot
+                # supply the missing seconds of an unqualified opening.
+                if (self.minimum_reached_at is None and when > self._unknown_since
+                        and self._unknown_since < self.open_since + MIN_CONFIRMED_AIRING + self._unobserved):
+                    self.resumed_from = self.open_since
+                    self.open_since = when
+                    self._unobserved = timedelta(0)
+                    self.session_successful = False
+                elif self.minimum_reached_at is not None and when > self._unknown_since:
+                    self._unobserved += when - self._unknown_since
                 self._unknown_since = None
                 changed = True
-            if self._mark_minimum_reached_if_due(now):
-                changed = True
+            if stamp is not None:
+                changed |= self._mark_minimum_reached_if_due(stamp, at_edge=True)
         elif not all_known and self.open_since is not None:
             if self._unknown_since is None:
-                # For a real state-change event from ON to unknown/unavailable,
-                # ``now`` is also a safe last-definitely-open observation.  This
-                # keeps a long qualified opening from becoming immediately
-                # routine-overdue after grace expiry. Synthetic startup/registry
-                # callbacks do not get this upgrade because they provide no such
-                # continuity evidence.
-                old_state = (
-                    _event.data.get("old_state")
-                    if _event is not None and hasattr(_event, "data")
-                    else None
-                )
-                if (
-                    self.minimum_reached_at is not None
-                    and getattr(old_state, "state", None) == "on"
-                    and self._remember_qualified_airing_seen_at(now)
-                ):
-                    changed = True
-                self._unknown_since = now
+                if stamp is not None and self.minimum_reached_at is not None:
+                    self._remember_qualified_airing_seen_at(stamp)
+                self._unknown_since = when
                 changed = True
         elif all_known and self.open_since is not None:
-            # A real OFF is the historical close timestamp. If there was an
-            # unknown phase before it, only an already-reached five-minute latch
-            # may confirm the airing; unknown time itself never completes it.
-            self._finish_open_session(now, observed_close=True)
-            changed = True
-        elif all_known and self._unknown_since is not None:
-            self._unknown_since = None
+            if stamp is None:
+                # No trusted OFF timestamp. Keep historical evidence intact.
+                self.open_since = None
+                self._unknown_since = None
+                self.minimum_reached_at = None
+                self.session_successful = False
+            else:
+                self._finish_open_session(stamp, observed_close=True)
             changed = True
 
         if changed:
             self._queue_save()
-
         self._sync_timers()
         async_dispatcher_send(
             self.hass, tracker_signal(self.entry.entry_id, self.subentry.subentry_id)
@@ -879,6 +1092,13 @@ class RoomAiringTracker:
             await self._store.async_save(
                 {
                 "open_since": self.open_since.isoformat() if self.open_since else None,
+                "open_members": sorted(self._open_members) if self.open_since else [],
+                "unobserved_seconds": self._unobserved.total_seconds() if self.open_since else 0,
+                "contacts_checked_at": dt_util.utcnow().isoformat(),
+                "open_observed_at": (
+                    (self._unknown_since or dt_util.utcnow()).isoformat()
+                    if self.open_since and not self._events_pending() else None
+                ),
                 "unknown_since": self._unknown_since.isoformat() if self._unknown_since else None,
                 "minimum_reached_at": (
                     self.minimum_reached_at.isoformat()
@@ -898,6 +1118,11 @@ class RoomAiringTracker:
                     if self.tracking_started_at
                     else None
                 ),
+                "cover_states": {key: value for key, value in getattr(self, "_cover_states", {}).items()
+                                 if key not in self._cover_gaps and key not in self._unverified},
+                "last_session_closed_at": self.last_session_closed_at.isoformat() if getattr(self, "last_session_closed_at", None) else None,
+                "last_session_was_aborted": getattr(self, "last_session_was_aborted", None),
+                "last_session_duration_minutes": getattr(self, "last_session_duration_minutes", None),
                 "window_aliases": dict(self._window_aliases),
                 "window_identities": {
                     configured: list(identity)

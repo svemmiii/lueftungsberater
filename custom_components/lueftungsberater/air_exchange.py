@@ -22,6 +22,8 @@ GOOD_CO2 = 1000.0
 # sawtooth reported in review must not silence a routine reminder.
 MAX_STABLE_CO2_SPREAD = 250.0
 MAX_STABLE_CO2_STEP = 160.0
+_STABILITY_WINDOW = timedelta(hours=14)
+_MAX_SAMPLE_GAP = timedelta(minutes=70)
 _ALLOWED_POLLUTANTS = frozenset({
     "pm2_5", "pm25", "pm10", "formaldehyde", "voc", "no2", "no2_parts", "voc_parts",
 })
@@ -175,7 +177,7 @@ class RoomAirPattern:
         """
         if not co2_fresh or len(self._samples) < 20 or now - self._samples[-1][0] > timedelta(minutes=45):
             return False
-        samples = [s for s in self._samples if now - s[0] <= timedelta(hours=14)]
+        samples = [s for s in self._samples if now - s[0] <= _STABILITY_WINDOW]
         required = timedelta(hours=8 if passive_hint else 12)
         if (len(samples) < (20 if passive_hint else 28)
                 or samples[-1][0] - samples[0][0] < required):
@@ -190,7 +192,7 @@ class RoomAirPattern:
         if any(abs(a - b) > MAX_STABLE_CO2_STEP for a, b in zip(co2, co2[1:])):
             return False
         # Missing an entire stretch of measurements is not "stable" evidence.
-        if any(new[0] - old[0] > timedelta(minutes=70)
+        if any(new[0] - old[0] > _MAX_SAMPLE_GAP
                for old, new in zip(samples, samples[1:])):
             return False
         return True
@@ -203,7 +205,12 @@ class RoomAirPattern:
         return max(0.0, remaining) if remaining >= 0 else None
 
     def summary(self, *, now: datetime, contact_open: bool, passive_hint: bool,
-                co2_fresh: bool = True) -> dict[str, Any]:
+                co2_fresh: bool = True, stable_good_air: bool | None = None) -> dict[str, Any]:
+        # Accept the verdict only from the same observation at the same time.
+        if stable_good_air is None:
+            stable_good_air = self.stable_good(
+                now=now, passive_hint=passive_hint, co2_fresh=co2_fresh
+            )
         # Sample history is kept for learning, but a *displayed event* is only
         # meaningful while its most recent sensor observation is still fresh.
         # Never expire the independent real-time window-contact indication.
@@ -220,9 +227,7 @@ class RoomAirPattern:
             "status": status,
             "proven_window_airing": bool(contact_open),
             "passive_ventilation_configured": bool(passive_hint),
-            "stable_good_air": self.stable_good(
-                now=now, passive_hint=passive_hint, co2_fresh=co2_fresh
-            ),
+            "stable_good_air": stable_good_air,
             "samples": len(self._samples),
             "mode": "observation",
         }

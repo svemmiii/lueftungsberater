@@ -81,6 +81,7 @@ jobs:
 
       - name: Run unit tests
         run: |
+          python tools/prepare_region_tests.py
           python -m pytest -v tests
 
   pytest-minimum-ha:
@@ -103,4 +104,5 @@ jobs:
           python -c "from importlib.metadata import version; assert version('homeassistant') == '2026.6.0', version('homeassistant'); print('homeassistant', version('homeassistant'))"
       - name: Run unit tests against minimum supported HA
         run: |
+          python tools/prepare_region_tests.py
           python -m pytest -q tests

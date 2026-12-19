@@ -9,6 +9,8 @@ import time
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
 from homeassistant.util import dt as dt_util
@@ -61,6 +63,7 @@ REMOTE_ATTRIBUTE_KEYS = {
     "availability",
     "room_name",
     "status",
+    "safety_lock",
     "display_mode",
     "recommendation",
     "recommendation_key",
@@ -75,6 +78,9 @@ REMOTE_ATTRIBUTE_KEYS = {
     "reason",
     "reason_key",
     "reason_args",
+    "display_reason_key",
+    "display_reason_args",
+    "reason_category",
     "duration",
     "duration_key",
     "co2_status",
@@ -99,6 +105,8 @@ REMOTE_ATTRIBUTE_KEYS = {
     "air_quality_pollutant",
     "air_quality_value",
     "air_quality_values",
+    "air_quality_unusually_low",
+    "air_quality_low_pollutants",
     "indoor_air_quality",
     "indoor_air_quality_pollutant",
     "indoor_air_quality_value",
@@ -111,6 +119,11 @@ REMOTE_ATTRIBUTE_KEYS = {
     "wind_speed_kmh",
     "wind_gust_kmh",
     "rain_minutes_until",
+    "rain_now",
+    "rain_local",
+    "rain_now_source",
+    "rain_forecast_source",
+    "window_partial_outage",
     "short_term_weather_change",
     "short_term_weather_kind",
     "short_term_weather_minutes",
@@ -246,6 +259,9 @@ def _remote_instances_for_protocol(
                 attrs = room.get("attributes")
                 if isinstance(attrs, dict):
                     attrs_copy = dict(attrs)
+                    for additional in ("configured_metrics", "rain_now", "rain_local", "rain_now_source",
+                                       "rain_forecast_source", "window_partial_outage"):
+                        attrs_copy.pop(additional, None)
                     if attrs_copy.get("night_ventilation_status") in {
                         "short_only",
                         "not_recommended",
@@ -412,11 +428,71 @@ def _advisor_entity_id(
     )
 
 
+def reason_signal(entity_id: str) -> str:
+    return f"{DOMAIN}_display_{entity_id}"
+
+
+def _live_reason(hass, entry, room):
+    """Overlay only a completed local selection on card and peer snapshots."""
+    coordinator = get_room_coordinator(hass, entry, room)
+    snapshot = getattr(coordinator, "data", None)
+    if not snapshot or not getattr(coordinator, "last_update_success", False):
+        return {}
+    description = snapshot.values.get("_display_reason")
+    if not description or not snapshot.result or snapshot.result.safety_lock:
+        return {}
+    return {
+        "reason": reason_text("hourly_reason", description, hass.config.language),
+        "display_reason_key": "hourly_reason",
+        "display_reason_args": description,
+        "reason_category": description["category"],
+    }
+
+
+# Only these display field names can cross the boundary. A reading already
+# encodes its value/status, but its absence alone cannot distinguish an outage
+# from a sensor that was never configured. Never copy a source or arbitrary key.
+_REMOTE_METRICS = {
+    "temp_in": "temperature_inside", "temp_out": "temperature_outside",
+    "humidity_in": "humidity_inside", "humidity_out": "humidity_outside",
+    "absolute_in": "absolute_humidity_inside", "absolute_out": "absolute_humidity_outside",
+    "humidity_delta": "absolute_humidity_difference", "target": "target_temperature",
+    "co2_in": "co2", "co2_out": "outdoor_co2",
+    "surface_temp": "surface_temperature", "surface_humidity": "surface_temperature",
+    "mold_risk": "surface_temperature",
+    "wind": "wind_outside", "gust": "gust_outside", "rain": "rain_outside",
+    "pm25_in": "pm25_inside", "pm25_out": "pm25_outside",
+    "pm10_in": "pm10_inside", "pm10_out": "pm10_outside",
+    "voc_in": "voc_inside", "voc_out": "voc_outside",
+    "no2_in": "no2_inside", "no2_out": "no2_outside",
+    "formaldehyde_in": "formaldehyde_inside", "o3_out": "o3_outside",
+}
+# Some weather sources only expose a source ID after successful conversion.
+_REMOTE_OUTDOOR = {
+    "temp_out": "outdoor_temperature", "humidity_out": "outdoor_humidity",
+    "co2_out": "outdoor_co2", "wind": "outdoor_wind_speed",
+    "gust": "outdoor_wind_gust", "rain": "outdoor_rain",
+    "pm25_out": "outdoor_pm25", "pm10_out": "outdoor_pm10",
+    "voc_out": "outdoor_voc", "no2_out": "outdoor_no2", "o3_out": "outdoor_o3",
+}
+
+
+def _configured_metrics(attrs: Mapping[str, Any], config: Mapping[str, Any]) -> list[str]:
+    manual = config.get("manual_outdoor")
+    if not isinstance(manual, Mapping):
+        manual = {}
+    configured = {key for key, source in _REMOTE_METRICS.items() if attrs.get(f"source_{source}")}
+    configured.update(key for key, option in _REMOTE_OUTDOOR.items()
+                      if manual.get(option) or config.get(option))
+    return sorted(configured)
+
+
 def _export_attributes(
     attributes: Mapping[str, Any],
     temperature_unit: str,
     *,
     remote_export: bool,
+    entry_data: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     attrs = dict(attributes)
     attrs["temperature_display_unit"] = temperature_unit
@@ -430,6 +506,15 @@ def _export_attributes(
             for key, value in attrs.items()
             if key in REMOTE_ATTRIBUTE_KEYS
         }
+        for name in ("rain_now_source", "rain_forecast_source"):
+            if attrs.get(name) not in ("local", "weather", "dwd_station", "dwd_icon", "dwd_radar", "open_meteo"):
+                attrs.pop(name, None)
+        for name in ("rain_now", "rain_local"):
+            if attrs.get(name) is not None and type(attrs[name]) is not bool:
+                attrs.pop(name)
+        configured = _configured_metrics(attributes, entry_data or {})
+        if configured:
+            attrs["configured_metrics"] = configured
     return attrs
 
 
@@ -492,6 +577,8 @@ def _local_instances(
             else:
                 attributes = dict(state.attributes)
                 room_state = state.state
+                if room_state not in ("unknown", "unavailable") and not attributes.get("safety_lock"):
+                    attributes.update(_live_reason(hass, entry, subentry))
 
             rooms.append(
                 {
@@ -503,6 +590,7 @@ def _local_instances(
                         attributes,
                         temperature_unit,
                         remote_export=remote_export,
+                        entry_data=entry.data,
                     ),
                 }
             )
@@ -571,6 +659,7 @@ def _remote_instances(hass: HomeAssistant) -> list[dict[str, Any]]:
                     "available": True,
                     "remote": True,
                     "rooms": rooms,
+                    "cached": getattr(data, "cached", False),
                 }
             )
 
@@ -686,6 +775,43 @@ def _resolve_history_room(hass, entity_id: str):
             continue
         return entry, room
     return None
+
+
+@callback
+@websocket_api.websocket_command(
+    {vol.Required("type"): "lueftungsberater/subscribe_reason", vol.Required("entity"): str}
+)
+def websocket_reason(hass, connection, msg):
+    """Serve the selected category without creating a recorder state change."""
+    entity_id = msg["entity"]
+    request_id = msg["id"]
+
+    @callback
+    def allowed():
+        return connection.user.permissions.check_entity(entity_id, POLICY_READ)
+
+    if not allowed() or not _resolve_history_room(hass, entity_id):
+        connection.send_error(request_id, "not_found", "Advisor unavailable")
+        return
+
+    @callback
+    def publish():
+        target = _resolve_history_room(hass, entity_id)
+        state = hass.states.get(entity_id)
+        if not (allowed() and target and state):
+            return
+        if state.state in ("unknown", "unavailable") or state.attributes.get("safety_lock"):
+            return
+        connection.send_event(request_id, {
+            "updated": state.last_updated.isoformat(),
+            "attributes": _live_reason(hass, *target),
+        })
+
+    connection.subscriptions[request_id] = async_dispatcher_connect(
+        hass, reason_signal(entity_id), publish
+    )
+    connection.send_result(request_id)
+    publish()
 
 
 def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
@@ -1120,6 +1246,7 @@ def async_register_api(hass: HomeAssistant) -> None:
     domain_data[DATA_API_REGISTERED] = True
     hass.http.register_view(LueftungsberaterSnapshotView())
     websocket_api.async_register_command(hass, websocket_localize)
+    websocket_api.async_register_command(hass, websocket_reason)
     websocket_api.async_register_command(hass, websocket_language_pack)
     websocket_api.async_register_command(hass, websocket_remote_overview)
     websocket_api.async_register_command(hass, websocket_history_enable)

@@ -30,4 +30,5 @@ jobs:
           python -c "from importlib.metadata import version; print('homeassistant', version('homeassistant')); print('pytest-homeassistant-custom-component', version('pytest-homeassistant-custom-component')); print('pytest', version('pytest'))"
       - name: Run unit tests against latest
         run: |
+          python tools/prepare_region_tests.py
           python -m pytest -q tests

@@ -1,4 +1,14 @@
-import LB_ENGLISH from "./english.js?v=0.12.2";
+import LB_ENGLISH from "./english.js?v=0.12.3";
+// Match the existing missing-value style, including linked values in
+// independent shadow roots. Keep headings, valid measurements and alerts intact.
+const LB_TECHNICAL_STYLE = `
+  .lb-technical, .lb-technical .metric-link, .fact.data-warning > span,
+  .fact.data-warning > span .metric-link, .group-row.unavailable .group-copy small,
+  .hint.lb-technical, .lb-missing .metric-link {
+    color: var(--warning-color, #f9c74f); text-decoration-line: underline;
+    text-decoration-style: dotted; text-decoration-color: currentColor;
+    text-underline-offset: 2px;
+  }`;
 const LB_NNBSP = "\u202F";
 
 // View configuration is local to a Lovelace card. It never enters the advisor engine.
@@ -32,6 +42,32 @@ const LB_FIELD_INFO = [
   ["gust", "outside", "mdi:weather-windy", true],
   ["rain", "outside", "mdi:weather-rainy", true],
 ];
+// Shared by the room, its details and both overview sources. Older peers
+// may supply a boolean without a data status. Never interpret null as closed.
+function lbWindowStatus(a, stale = false) {
+  if (a.has_window_contacts === false || a.window_data_status === "not_configured") return "none";
+  if (stale || ["loading", "unavailable", "stale"].includes(a.availability)) return "unknown";
+  if (a.has_window_contacts !== true && typeof a.window_open !== "boolean") return "none";
+  if (a.window_data_status != null && a.window_data_status !== "current") return "unknown";
+  return a.window_open === true ? "open" : a.window_open === false ? "closed" : "unknown";
+}
+
+function lbWindowMarkup(hass, status, expanded, interactive) {
+  const [icon, key] = {
+    open: ["mdi:window-open-variant", "window.status_open"],
+    closed: ["mdi:window-closed-variant", "window.status_closed"],
+    unknown: ["mdi:help-circle-outline", "window.status_unknown"],
+    none: ["mdi:help-circle-outline", "window.status_none"],
+  }[status];
+  const action = interactive ? " – " + lbT(hass, expanded ? "details.hide" : "details.show") : "";
+  const label = lbEscape(lbT(hass, key) + action);
+  const props = `class="window-status" data-status="${status}" title="${label}" aria-label="${label}"`;
+  const image = `<ha-icon aria-hidden="true" icon="${icon}"></ha-icon>`;
+  return interactive
+    ? `<button type="button" ${props} aria-expanded="${expanded}">${image}</button>`
+    : `<span role="img" ${props}>${image}</span>`;
+}
+
 function lbHasValue(value) {
   return value !== null && value !== undefined && value !== "" && value !== "unknown" && value !== "unavailable";
 }
@@ -64,7 +100,7 @@ function lbConfiguredFields(a = {}) {
     mold_risk: !!a.source_surface_temperature || a.mold_risk === true || a.mold_persistent === true,
     wind: present("wind_speed_kmh", "source_wind_outside"),
     gust: present("wind_gust_kmh", "source_gust_outside"),
-    rain: present("rain_minutes_until", "source_rain_outside"),
+    rain: present("rain_minutes_until", "source_rain_outside", typeof a.rain_now === "boolean" || "rain_local" in a),
   };
   const flex = {
     voc: [["voc","µg/m³",false],["voc_parts","ppb",false],["voc_index","",true]],
@@ -78,7 +114,10 @@ function lbConfiguredFields(a = {}) {
     enabled[`${key}_in`] = air("inside", choices, `source_${key}_inside`);
     enabled[`${key}_out`] = air("outside", choices, `source_${key}_outside`);
   }
-  return LB_FIELD_INFO.filter(([key]) => enabled[key]);
+  // The peer supplies only display field names. Ignore unknown extensions
+  // and never turn metadata into an entity, link, or command.
+  const configured = new Set(Array.isArray(a.configured_metrics) ? a.configured_metrics : []);
+  return LB_FIELD_INFO.filter(([key]) => enabled[key] || configured.has(key));
 }
 function lbFieldsInOrder(fields, group, settings) {
   const candidates = fields.filter((f) => f[1] === group);
@@ -355,7 +394,7 @@ const LB_TEXT_PENDING = new Map();
 const LB_TEXT_RETRY = new Map();
 const LB_TEXT_RETRY_MAX_ATTEMPTS = 6;
 
-function lbOfficialWarningText(hass, notice) {
+function lbOfficialWarningHtml(hass, notice) {
   if (!notice || typeof notice !== "object" || (notice.relevant !== true && !notice.safety_impact)) return "";
   const t = (key) => lbT(hass, `warning.${key}`);
   const text = (value) => typeof value === "string" ? value.trim() : "";
@@ -374,18 +413,28 @@ function lbOfficialWarningText(hass, notice) {
     dwd_weather_warnings: "DWD", nina_auto_mowas: "MoWaS / NINA", alertswiss_auto: "Alertswiss",
     at_alert_auto: "AT-Alert", be_alert_auto: "BE-Alert"}[notice.provider] || text(notice.provider);
   const lines = [[t("official"), provider, text(notice.headline)].filter(Boolean).join(" · ")];
+  const technical = new Set();
+  const note = (...messages) => {
+    for (const value of messages) {
+      technical.add(lines.length);
+      lines.push(value);
+    }
+  };
   // Older peers may lack the new display status. A confirmed active lock is
   // conclusive; all other legacy messages retain their original details.
   const impact = notice.hard_lock === true ? "active" : notice.safety_impact || "uncertain";
   const impactIcons = {information:"ⓘ", relevant:"🔓", upcoming:"◷", active:"🔒", uncertain:"?"};
   if (Object.hasOwn(impactIcons, impact)) {
-    lines.push(`${impactIcons[impact]} ${t("impact_" + impact)}`, t("impact_" + impact + "_detail"));
+    const explanation = [`${impactIcons[impact]} ${t("impact_" + impact)}`, t("impact_" + impact + "_detail")];
+    if (impact === "uncertain") note(...explanation);
+    else lines.push(...explanation);
     if (impact === "upcoming" && notice.safety_impact_from && notice.safety_impact_from !== notice.lock_from) {
       const from = date(notice.safety_impact_from);
       if (from) lines.push(`${t("lock_from")}: ${from}`);
     }
   }
-  if (["announced", "prelock", "active", "start_unknown", "time_uncertain"].includes(notice.phase)) lines.push(t(notice.phase));
+  if (["start_unknown", "time_uncertain"].includes(notice.phase)) note(t(notice.phase));
+  else if (["announced", "prelock", "active"].includes(notice.phase)) lines.push(t(notice.phase));
   const max = notice.gust_max_kmh;
   const min = notice.gust_min_kmh;
   if (typeof max === "number" && Number.isFinite(max) && max >= 0 && max <= 500) {
@@ -398,12 +447,13 @@ function lbOfficialWarningText(hass, notice) {
     const speed = original || `${range} km/h`;
     lines.push(`${t("gusts")}: ${speed}`);
   } else if (text(notice.description)) lines.push(text(notice.description));
-  if (notice.gust_conflict === true) {
+  if (notice.gust_conflict === true || notice.gust_value_conflict === true ||
+      notice.gust_polarity_conflict === true || notice.gust_time_conflict === true) {
     const evidence = Array.isArray(notice.gust_evidence) ? notice.gust_evidence : [];
     const valueConflict = notice.gust_value_conflict === true || evidence.some((item) => item?.value_conflict === true);
-    if (valueConflict || (notice.gust_polarity_conflict !== true && notice.gust_time_conflict !== true)) lines.push(t("gust_conflict"));
-    if (notice.gust_polarity_conflict === true) lines.push(t("gust_polarity_conflict"));
-    if (notice.gust_time_conflict === true) lines.push(t("gust_time_conflict"));
+    if (valueConflict || (notice.gust_polarity_conflict !== true && notice.gust_time_conflict !== true)) note(t("gust_conflict"));
+    if (notice.gust_polarity_conflict === true) note(t("gust_polarity_conflict"));
+    if (notice.gust_time_conflict === true) note(t("gust_time_conflict"));
     const seen = new Set();
     for (const item of evidence) {
       if (!item || !["description", "parameter", "headline", "event"].includes(item.source)) continue;
@@ -412,8 +462,8 @@ function lbOfficialWarningText(hass, notice) {
       if (claim && !seen.has(line)) { lines.push(line); seen.add(line); }
     }
   }
-  if (notice.gust_scope_uncertain === true) lines.push(t("gust_scope_unknown"));
-  if (notice.gust_time_uncertain === true) lines.push(t("gust_time_unknown"));
+  if (notice.gust_scope_uncertain === true) note(t("gust_scope_unknown"));
+  if (notice.gust_time_uncertain === true) note(t("gust_time_unknown"));
   if ((notice.gust_scope_uncertain === true || notice.gust_time_uncertain === true)
       && typeof max === "number" && text(notice.description)) lines.push(text(notice.description));
   for (const key of ["gust_onset", "gust_ends"]) {
@@ -430,9 +480,10 @@ function lbOfficialWarningText(hass, notice) {
   if (text(notice.official_instruction)) lines.push(`${t("instruction")}: ${text(notice.official_instruction)}`);
   if (notice.hard_lock === true) lines.push(`${t("advice")}: ${t("close")}`);
   else if (notice.wind === true && notice.phase !== "announced") lines.push(`${t("advice")}: ${t(notice.level === "strong" ? "strong" : "caution")}`);
-  if (notice.area_verified === false) lines.push(t("area_unknown"));
-  if (notice.using_cached_data === true) lines.push(t("cached"));
-  return lines.join("\n");
+  if (notice.area_verified === false) note(t("area_unknown"));
+  if (notice.using_cached_data === true) note(t("cached"));
+  return lines.map((line, index) => technical.has(index)
+    ? `<span class="lb-technical">${lbEscape(line)}</span>` : lbEscape(line)).join("\n");
 }
 
 function lbTextCacheGet(key) {
@@ -489,8 +540,8 @@ function lbTextCacheKey(hass, attributes) {
     lbProfileSignature(hass),
     attributes?.temperature_display_unit || "°C",
     attributes?.recommendation_key || "unknown",
-    attributes?.reason_key || "incomplete_data",
-    attributes?.reason_args || {},
+    attributes?.display_reason_key || attributes?.reason_key || "incomplete_data",
+    attributes?.display_reason_args || attributes?.reason_args || {},
     attributes?.duration_key || "incomplete_data",
     attributes?.night_ventilation_key || null,
     attributes?.night_ventilation_args || {},
@@ -526,8 +577,8 @@ function lbLocalizedEntityTexts(hass, attributes, onReady) {
     ...lbTextFormats(hass),
     temperature_unit: attributes.temperature_display_unit || "°C",
     recommendation_key: attributes.recommendation_key || "unknown",
-    reason_key: attributes.reason_key || "incomplete_data",
-    reason_args: attributes.reason_args || {},
+    reason_key: attributes.display_reason_key || attributes.reason_key || "incomplete_data",
+    reason_args: attributes.display_reason_args || attributes.reason_args || {},
     duration_key: attributes.duration_key || "incomplete_data",
     night_ventilation_key: attributes.night_ventilation_key || null,
     night_ventilation_args: attributes.night_ventilation_args || {},
@@ -602,26 +653,71 @@ class LueftungsberaterCard extends HTMLElement {
       tap_action: { action: "more-info" },
       ...config,
     };
-    this._expandedStorageKey = null;
-    this._expandedState = null;
+    // _isExpanded reloads storage only when the identity changes. Keep
+    // in-memory expansion across reconnects even when storage is blocked.
     this._renderSignature = null;
+    this._watchReason();
     this._render();
+  }
+
+  connectedCallback() {
+    this._watchReason();
+  }
+
+  disconnectedCallback() {
+    this._clearReasonWatch();
+  }
+
+  _clearReasonWatch() {
+    const current = this._reasonWatch;
+    this._reasonWatch = null;
+    this._liveReason = null;
+    if (typeof current?.stop === "function") current.stop();
+  }
+
+  _watchReason() {
+    const entity = this._config?.entity;
+    const connection = this._hass?.connection;
+    const state = this._hass?.states?.[entity];
+    if (!this.isConnected || this._isRemoteSnapshot() || !state?.attributes?.reason_category ||
+        typeof connection?.subscribeMessage !== "function") {
+      if (this._reasonWatch) this._clearReasonWatch();
+      return;
+    }
+    if (this._reasonWatch?.entity === entity && this._reasonWatch.connection === connection) return;
+    this._clearReasonWatch();
+    const watch = this._reasonWatch = {entity, connection};
+    Promise.resolve().then(() => connection.subscribeMessage((event) => {
+      if (this._reasonWatch !== watch || !this.isConnected) return;
+      const current = this._hass?.states?.[entity];
+      if (!current || current.attributes?.safety_lock ||
+          Date.parse(event?.updated) !== Date.parse(current.last_updated)) return;
+      this._liveReason = {stamp: current.last_updated, attributes: event.attributes};
+      this._render();
+    }, {type: "lueftungsberater/subscribe_reason", entity})).then((stop) => {
+      if (this._reasonWatch === watch) watch.stop = stop;
+      else if (typeof stop === "function") stop();
+    }).catch(() => {
+      // The last normal entity update remains available on older servers.
+      if (this._reasonWatch === watch) this._liveReason = null;
+    });
   }
 
   _signature(hass) {
     if (!hass || !this._config) return "none";
     if (this._isRemoteSnapshot()) {
       const snap = this._config.remote_snapshot || {};
-      return `${lbProfileSignature(hass)}|remote|${JSON.stringify([snap.state, snap.attributes || {}])}`;
+      return `${lbProfileSignature(hass)}|${hass.connected}|remote|${JSON.stringify([snap.state, snap.attributes || {}])}`;
     }
     const stateObj = this._config.entity ? hass.states?.[this._config.entity] : null;
-    return `${lbProfileSignature(hass)}|${hass.config?.unit_system?.temperature || ""}|${this._config.entity || ""}|${stateObj?.state || ""}|${stateObj?.last_updated || ""}`;
+    return `${lbProfileSignature(hass)}|${hass.connected}|${hass.config?.unit_system?.temperature || ""}|${this._config.entity || ""}|${stateObj?.state || ""}|${stateObj?.last_updated || ""}`;
   }
 
   set hass(hass) {
     lbWatchLanguage(this, hass);
     const signature = this._signature(hass);
     this._hass = hass;
+    this._watchReason();
     if (signature !== this._renderSignature) {
       this._renderSignature = signature;
       this._render();
@@ -698,7 +794,12 @@ class LueftungsberaterCard extends HTMLElement {
         attributes: snap.attributes || {},
       };
     }
-    return this._config?.entity ? this._hass?.states?.[this._config.entity] : null;
+    const state = this._config?.entity ? this._hass?.states?.[this._config.entity] : null;
+    if (state && this._liveReason && this._liveReason.stamp === state.last_updated &&
+        !state.attributes?.safety_lock && !["unknown", "unavailable"].includes(state.state)) {
+      return {...state, attributes: {...state.attributes, ...this._liveReason.attributes}};
+    }
+    return state;
   }
 
   _localizeState(state) {
@@ -706,7 +807,7 @@ class LueftungsberaterCard extends HTMLElement {
   }
 
   _co2Label(status) {
-    return lbT(this._hass, `co2.${status}`);
+    return lbValue(this._hass, `co2.${status}`) || lbT(this._hass, "co2.unknown");
   }
 
   _statusMeta(status, displayMode = "ventilation") {
@@ -843,15 +944,20 @@ class LueftungsberaterCard extends HTMLElement {
     const st = this._stateObject();
     if (!st) {
       const entity = this._config.entity || "remote";
-      this.shadowRoot.innerHTML = `<ha-card><div class="error">${this._escape(lbT(this._hass, "entity_missing", { entity }))}</div></ha-card>`;
+      this.shadowRoot.innerHTML = `<style>${LB_TECHNICAL_STYLE}</style><ha-card><div class="error lb-technical">${this._escape(lbT(this._hass, "entity_missing", { entity }))}</div></ha-card>`;
       return;
     }
 
     const remote = this._isRemoteSnapshot();
-    const a = st.attributes || {};
+    const attrs = st.attributes || {};
+    const windowStatus = lbWindowStatus(attrs, this._config.remote_stale || this._hass.connected === false || st.state === "unavailable");
+    const a = windowStatus === "unknown" && attrs.has_window_contacts === true
+      ? {...attrs, window_data_status: "unavailable"} : attrs;
     const status = lbPerspectiveStatus(a);
     const meta = this._statusMeta(this._config.remote_stale ? "yellow" : status, a.display_mode || "ventilation");
     const incompleteData = ["unknown", "unavailable", "none", ""].includes(String(st.state ?? "").toLowerCase());
+    const failed = this._config.remote_stale || (status !== "locked" && !a.safety_lock &&
+      (incompleteData || a.reason_key === "incomplete_data"));
     const legacyVentilationKey = remote && lbLegacyVentilationRecommendation(a);
     const localizedTexts = lbLocalizedEntityTexts(this._hass,
       legacyVentilationKey ? { ...a, recommendation_key: legacyVentilationKey } : a, () => {
@@ -887,8 +993,8 @@ class LueftungsberaterCard extends HTMLElement {
       ? [lbT(this._hass, noticeType === "all_clear" ? "warning.all_clear" : "warning.info"), a.warning_notice_text].filter(Boolean).join(": ")
       : "";
     const displayedNotices = !this._config.remote_stale && Array.isArray(a.warning_notices)
-      ? a.warning_notices.map(notice => ({notice, text:lbOfficialWarningText(this._hass, notice)})).filter(item => item.text) : [];
-    const officialNotices = displayedNotices.map(item => item.text);
+      ? a.warning_notices.map(notice => ({notice, html:lbOfficialWarningHtml(this._hass, notice)})).filter(item => item.html) : [];
+    const officialNotices = displayedNotices.map(item => item.html);
     const title = this._config.name || a.room_name || a.friendly_name || lbT(this._hass, "assistant_name");
     const expanded = this._isExpanded();
     const hardLock = a.safety_lock === true || status === "locked";
@@ -918,8 +1024,8 @@ class LueftungsberaterCard extends HTMLElement {
     const openDuration = this._openDuration(a.open_minutes);
 
     const hasWindows = a.has_window_contacts === true;
-    const windowOpen = a.window_open === true;
-    const windowContactMissing = hasWindows && ["grace", "unavailable", "unknown"].includes(a.window_data_status);
+    const windowOpen = windowStatus === "open";
+    const windowContactMissing = hasWindows && windowStatus === "unknown";
     const windowSources = Array.isArray(a.source_window_entities) ? a.source_window_entities : [];
     const airingSource =
       a.source_airing ||
@@ -1059,7 +1165,11 @@ class LueftungsberaterCard extends HTMLElement {
     const co2DataStatus = a.co2_data_status || "current";
     if (a.has_co2 === true) {
       if (co2ppm !== null) {
-        let co2Text = `CO₂: ${this._metric(this._valueUnit(co2ppm, "ppm"), a.source_co2, lbT(this._hass, "co2.history"))} · ${this._metric(this._co2Label(a.co2_status), a.source_co2_status, lbT(this._hass, "co2.status_history"))}`;
+        const label = this._co2Label(a.co2_status);
+        const assessment = this._metric(label, a.source_co2_status, lbT(this._hass, "co2.status_history"));
+        const statusText = label === lbT(this._hass, "co2.unknown")
+          ? `<span class="lb-technical">${assessment}</span>` : assessment;
+        let co2Text = `CO₂: ${this._metric(this._valueUnit(co2ppm, "ppm"), a.source_co2, lbT(this._hass, "co2.history"))} · ${statusText}`;
         if (co2DataStatus === "grace") co2Text += ` · ${lbT(this._hass, "co2.grace")}`;
         rows.push({ icon: "mdi:molecule-co2", cls: co2DataStatus === "grace" ? "data-warning" : "", html: co2Text });
       } else {
@@ -1077,20 +1187,23 @@ class LueftungsberaterCard extends HTMLElement {
     const addAirMetric = (key, labelKey, unit, sourceIn, sourceOut = null) => {
       const insideValue = this._fmt(indoorAir[key]);
       const outsideValue = this._fmt(outdoorAir[key]);
-      if (insideValue === null && outsideValue === null && !sourceIn && !sourceOut) return;
+      const metric = key === "pm2_5" ? "pm25" : key;
+      const hasIn = configuredFields.has(metric + "_in");
+      const hasOut = configuredFields.has(metric + "_out");
+      if (insideValue === null && outsideValue === null && !hasIn && !hasOut) return;
       const parts = [];
       if (insideValue !== null) parts.push(this._metric(
         lbT(this._hass, "metric.inside", { value: this._valueUnit(insideValue, unit) }),
         sourceIn,
         lbT(this._hass, "history_open")
       ));
-      else if (sourceIn) parts.push(missingAirMetric("metric.inside", sourceIn));
+      else if (hasIn) parts.push(missingAirMetric("metric.inside", sourceIn));
       if (outsideValue !== null) parts.push(this._metric(
         lbT(this._hass, "metric.outside", { value: this._valueUnit(outsideValue, unit) }),
         sourceOut,
         lbT(this._hass, "history_open")
       ));
-      else if (sourceOut) parts.push(missingAirMetric("metric.outside", sourceOut));
+      else if (hasOut) parts.push(missingAirMetric("metric.outside", sourceOut));
       airParts.push(`${lbEscape(lbT(this._hass, labelKey))}: ${parts.join(" · ")}`);
     };
     addAirMetric("pm2_5", "metric.pm25", "µg/m³", a.source_pm25_inside, a.source_pm25_outside);
@@ -1105,7 +1218,10 @@ class LueftungsberaterCard extends HTMLElement {
       };
       const inside = firstValue(indoorAir);
       const outside = firstValue(outdoorAir);
-      if (!inside && !outside && !sourceIn && !sourceOut) return;
+      const metric = choices[0][0];
+      const hasIn = configuredFields.has(metric + "_in");
+      const hasOut = configuredFields.has(metric + "_out");
+      if (!inside && !outside && !hasIn && !hasOut) return;
       const display = (item) => item.kind === "index"
         ? lbT(this._hass, "metric.index_value", { value: item.value })
         : this._valueUnit(item.value, item.unit);
@@ -1115,13 +1231,13 @@ class LueftungsberaterCard extends HTMLElement {
         sourceIn,
         lbT(this._hass, "history_open")
       ));
-      else if (sourceIn) parts.push(missingAirMetric("metric.inside", sourceIn));
+      else if (hasIn) parts.push(missingAirMetric("metric.inside", sourceIn));
       if (outside) parts.push(this._metric(
         lbT(this._hass, "metric.outside", { value: display(outside) }),
         sourceOut,
         lbT(this._hass, "history_open")
       ));
-      else if (sourceOut) parts.push(missingAirMetric("metric.outside", sourceOut));
+      else if (hasOut) parts.push(missingAirMetric("metric.outside", sourceOut));
       airParts.push(`${lbEscape(lbT(this._hass, labelKey))}: ${parts.join(" · ")}`);
     };
     addFlexibleAirMetric(
@@ -1168,6 +1284,9 @@ class LueftungsberaterCard extends HTMLElement {
     const showDuration = Boolean(durationText) && a.duration_key !== "not_needed"
       && (a.display_mode !== "room_air" || roomAirVentilationAction);
     const reasonHtml = reason ? this._escape(reason) : "";
+    const technicalReason = failed || ["incomplete_data", "co2_measurement_timeout",
+      "co2_measurement_unknown_close", "window_state_unknown"].includes(a.display_reason_key || a.reason_key);
+    const technicalDuration = a.duration_key === "incomplete_data" || (!a.duration_key && incompleteData);
     const settings = lbDisplaySettings(this._config);
     const showReason = Boolean(reason) && (expanded || hardLock) && (settings.show_reason !== false || hardLock);
     const showWarningNotice = Boolean(warningNotice) && (expanded || noticeType === "info")
@@ -1201,10 +1320,14 @@ class LueftungsberaterCard extends HTMLElement {
           a.source_co2,
           lbT(this._hass, "co2.open")
         )}</span></div>` : "";
+    if (a.window_partial_outage === true && !windowContactMissing) {
+      rows.push({icon:"mdi:alert-circle-outline", cls:"data-warning", partial:true,
+        html:this._escape(lbT(this._hass,"window_partial_outage"))});
+    }
     const hiddenWindowWarning = customFacts !== null && windowContactMissing
       && settings.hidden?.includes("window_state")
       ? `<div class="fact data-warning"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${this._escape(lbT(this._hass, "window_contact_unavailable"))}</span></div>` : "";
-    const toggleLabel = lbT(this._hass, expanded ? "details.hide" : "details.show");
+    const restoreWindowFocus = this.shadowRoot.activeElement?.matches?.("button.window-status");
 
     // Opacity belongs to this room card only. Keep theme defaults entirely
     // untouched unless the user explicitly selects a manual percentage.
@@ -1225,12 +1348,33 @@ class LueftungsberaterCard extends HTMLElement {
         .header.locked .icon-wrap { background: #f2f2f2; }
         .icon-wrap { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; background: color-mix(in srgb, var(--lb-accent) 20%, transparent); color: var(--lb-accent); }
         .main-icon { --mdc-icon-size: 31px; color: var(--lb-accent); }
-        .head-text { min-width: 0; flex: 1; }
+        .head-text { min-width: 0; flex: 1 1 0; overflow-wrap: anywhere; }
+        .body { overflow-wrap: anywhere; }
+        :host { container-type: inline-size; }
+        @container (max-width: 320px) {
+          .header { gap: 8px; padding-inline: 10px; }
+          .header .icon-wrap { width: 36px; height: 36px; }
+          .header .main-icon { --mdc-icon-size: 25px; }
+        }
+        @container (max-width: 280px) {
+          .header { gap: 5px; padding-inline: 6px; }
+          .header .icon-wrap { width: 30px; height: 30px; }
+          .header .remote-access-icon { width: 25px; height: 25px; }
+          .head-text { hyphens: auto; }
+        }
+        @container (max-width: 220px) {
+          .header { flex-wrap: wrap; row-gap: 9px; }
+          .head-text { order: 1; flex-basis: 100%; }
+          .header .icon-wrap { margin-inline-end: auto; }
+          .body { padding-inline: 9px; }
+        }
         .remote-access-icon { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; color: var(--info-color, #039be5); background: color-mix(in srgb, var(--info-color, #039be5) 12%, transparent); }
         .remote-access-icon ha-icon { --mdc-icon-size: 19px; }
-        .info-toggle { appearance: none; border: 0; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; cursor: pointer; color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); padding: 0; }
-        .info-toggle:hover, .info-toggle:focus-visible { background: color-mix(in srgb, currentColor 15%, transparent); outline: 2px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: 1px; }
-        .info-toggle ha-icon { --mdc-icon-size: 22px; }
+        .window-status { box-sizing: border-box; appearance: none; border: 0; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; cursor: pointer; color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); padding: 0; }
+        .window-status[data-status="unknown"] { color: var(--warning-color, #f9c74f); }
+        span.window-status { cursor: default; }
+        button.window-status:hover, button.window-status:focus-visible { background: color-mix(in srgb, currentColor 15%, transparent); outline: 2px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: 1px; }
+        .window-status ha-icon { --mdc-icon-size: 22px; }
         .title { font-size: 14px; color: var(--secondary-text-color); margin-bottom: 3px; }
         .recommendation { font-size: 20px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
         .body { padding: 14px 16px 16px; }
@@ -1259,6 +1403,10 @@ class LueftungsberaterCard extends HTMLElement {
         .lb-general { display: grid; gap: 7px; padding-bottom: 10px; border-bottom: 1px solid var(--divider-color); }
         .lb-sides { display: grid; gap: 10px; }
         .lb-split .lb-sides { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+        @container (max-width: 310px) {
+          .lb-split .lb-sides { grid-template-columns: 1fr; }
+          .lb-split .lb-side + .lb-side { border-left: 0; border-top: 1px solid var(--divider-color); padding-left: 0; padding-top: 10px; }
+        }
         .lb-split .lb-side + .lb-side { border-left: 1px solid var(--divider-color); padding-left: 12px; }
         .lb-side h4 { font-size: 13px; margin: 0 0 9px; color: var(--primary-text-color); }
         .lb-field { display:flex; align-items:start; gap: 7px; margin-bottom: 9px; min-width: 0; }
@@ -1278,39 +1426,40 @@ class LueftungsberaterCard extends HTMLElement {
         .official-warning { white-space: pre-line; }
         .warning-notice { margin: 10px 0; padding: 9px 10px; border-radius: 8px; background: color-mix(in srgb, var(--info-color, #039be5) 10%, transparent); border-left: 3px solid var(--info-color, #039be5); line-height: 1.35; font-size: 12px; }
         .hint { margin-top: 12px; color: var(--secondary-text-color); font-size: 11px; opacity: 0.8; }
-        .error { padding: 16px; color: var(--error-color); }
+        ${LB_TECHNICAL_STYLE}
       </style>
       <ha-card aria-label="${this._escape(title)}"><div class="lb-surface" aria-hidden="true"></div>
         <div class="header ${meta.cls}${mainTapEnabled ? " main-tap" : ""}" ${mainTapEnabled ? 'tabindex="0" role="button"' : ""}>
           <div class="icon-wrap"><ha-icon class="main-icon" icon="${meta.icon}"></ha-icon></div>
-          <div class="head-text"><div class="title">${this._escape(title)}</div><div class="recommendation">${this._escape(recommendation)}</div></div>
+          <div class="head-text"><div class="title">${this._escape(title)}</div><div class="recommendation${failed || a.recommendation_key === "window_state_unknown" ? " lb-technical" : ""}">${this._escape(recommendation)}</div></div>
           ${remoteAccess ? `<span class="remote-access-icon" title="${this._escape(remoteAccessTitle)}" aria-label="${this._escape(remoteAccessTitle)}"><ha-icon icon="mdi:lan-connect"></ha-icon></span>` : ""}
-          ${showToggle ? `<button type="button" class="info-toggle" aria-label="${this._escape(toggleLabel)}" title="${this._escape(toggleLabel)}" aria-expanded="${expanded ? "true" : "false"}"><ha-icon icon="mdi:information-outline"></ha-icon></button>` : ""}
+          ${lbWindowMarkup(this._hass, windowStatus, expanded, showToggle)}
         </div>
         ${showBody ? `<div class="body">
-          ${this._config.remote_stale ? `<div class="warning-notice">${lbEscape(lbT(this._hass, "remote.stale_notice"))}</div>` : ""}
-          ${showReason ? `<div class="why">${lbEscape(lbT(this._hass, "why"))}</div><div class="reason">${reasonHtml}</div>` : ""}
-          ${showOfficialWarnings ? officialNotices.map((notice) => `<div class="warning-notice official-warning">${this._escape(notice)}</div>`).join("") : ""}
+          ${this._config.remote_stale ? `<div class="warning-notice lb-technical">${lbEscape(lbT(this._hass, "remote.stale_notice"))}</div>` : ""}
+          ${showReason ? `<div class="why">${lbEscape(lbT(this._hass, "why"))}</div><div class="reason${technicalReason ? " lb-technical" : ""}">${reasonHtml}</div>` : ""}
+          ${showOfficialWarnings ? officialNotices.map((notice) => `<div class="warning-notice official-warning">${notice}</div>`).join("") : ""}
           ${showWarningNotice ? `<div class="warning-notice">${this._escape(warningNotice)}</div>` : ""}
           ${showNight ? `<div class="night-advice"><ha-icon icon="mdi:weather-night"></ha-icon><div class="night-copy"><span class="night-title">${lbEscape(lbT(this._hass, "night.title"))}</span><span class="night-text">${nightHtml}</span></div></div>` : ""}
-          ${showDetails && showDuration ? `<div class="duration"><span class="duration-label">${lbEscape(lbT(this._hass, "duration"))}</span><span>${this._escape(durationText)}</span></div>` : ""}
-          ${showDetails && customFacts !== null ? `<div class="facts">${customFacts}${hiddenCo2Warning}${hiddenWindowWarning}${rows.filter((row) => row.cls === "data-warning" && (row.icon === "mdi:weather-clock" || row.icon === "mdi:weather-cloudy-alert")).map((row) => `<div class="fact data-warning"><ha-icon icon="${row.icon}"></ha-icon><span>${row.html}</span></div>`).join("")}</div>` : (showDetails && rows.length ? `<div class="facts">${rows.map((row) => `<div class="fact ${row.cls || ""}"><ha-icon icon="${row.icon}"></ha-icon><span>${row.html}</span></div>`).join("")}</div>` : "")}
+          ${showDetails && showDuration ? `<div class="duration"><span class="duration-label">${lbEscape(lbT(this._hass, "duration"))}</span><span${technicalDuration ? ' class="lb-technical"' : ""}>${this._escape(durationText)}</span></div>` : ""}
+          ${showDetails && customFacts !== null ? `<div class="facts">${customFacts}${hiddenCo2Warning}${hiddenWindowWarning}${rows.filter((row) => row.cls === "data-warning" && (row.partial || row.icon === "mdi:weather-clock" || row.icon === "mdi:weather-cloudy-alert")).map((row) => `<div class="fact data-warning"><ha-icon icon="${row.icon}"></ha-icon><span>${row.html}</span></div>`).join("")}</div>` : (showDetails && rows.length ? `<div class="facts">${rows.map((row) => `<div class="fact ${row.cls || ""}"><ha-icon icon="${row.icon}"></ha-icon><span>${row.html}</span></div>`).join("")}</div>` : "")}
           ${showDetails && !remote ? `<div class="hint">${lbEscape(lbT(this._hass, "hint"))}</div>` : ""}
         </div>` : ""}
       </ha-card>`;
     lbSetOpacity(this.shadowRoot.querySelector("ha-card"), this._config.background_opacity);
 
-    const infoToggle = this.shadowRoot.querySelector(".info-toggle");
-    infoToggle?.addEventListener("click", (event) => {
+    const windowStatusElement = this.shadowRoot.querySelector(".window-status");
+    windowStatusElement?.addEventListener("click", (event) => {
       event.stopPropagation();
-      this._setExpanded(!expanded);
+      if (showToggle) this._setExpanded(!expanded);
     });
-    infoToggle?.addEventListener("keydown", (event) => event.stopPropagation());
+    windowStatusElement?.addEventListener("keydown", (event) => event.stopPropagation());
+    if (restoreWindowFocus && showToggle) windowStatusElement?.focus({preventScroll:true});
 
     if (!remote) {
       const mainTap = this.shadowRoot.querySelector(".header.main-tap");
       mainTap?.addEventListener("click", (event) => {
-        if (event.target?.closest?.(".info-toggle")) return;
+        if (event.target?.closest?.(".window-status")) return;
         this._handleMainTap();
       });
       mainTap?.addEventListener("keydown", (event) => {
@@ -1359,8 +1508,7 @@ class LueftungsberaterCard extends HTMLElement {
     // A configured but unresponsive contact is not proof of an open/closed
     // window. In particular, "open_minutes" may describe the LAST known
     // opening, not an opening which is still continuing right now.
-    const windowContactMissing = a.has_window_contacts === true
-      && ["grace", "unavailable", "unknown"].includes(a.window_data_status);
+    const windowContactMissing = lbWindowStatus(a, this._config?.remote_stale) === "unknown";
 
     const locValue = (value, unit = "", source = null) => {
       const n = this._fmt(value);
@@ -1371,6 +1519,30 @@ class LueftungsberaterCard extends HTMLElement {
       if (!found) return unavailable();
       const text = found.index ? lbT(this._hass, "metric.index_value", {value: this._fmt(found.value)}) : this._valueUnit(this._fmt(found.value), found.unit);
       return this._metric(text, a[source], lbT(this._hass, "history_open"));
+    };
+    const rain = () => {
+      const parts = [];
+      const reading = (wet, source) => this._metric(lbT(this._hass, wet ? "metric.wet" : "metric.dry"),
+        source, lbT(this._hass, "history_open"));
+      const label = kind => ({
+        local: lbT(this._hass, "metric.rain_sensor"), weather: lbT(this._hass, "weather_service"),
+        dwd_radar: lbT(this._hass, "metric.radar"), dwd_station: "DWD",
+        dwd_icon: "DWD ICON", open_meteo: "Open-Meteo",
+      })[kind];
+      const tagged = (value, kind) => label(kind)
+        ? value + ' <small class="key">(' + lbEscape(label(kind)) + ')</small>' : value;
+      if ("rain_local" in a && a.rain_now_source !== "local") {
+        parts.push(typeof a.rain_local === "boolean"
+          ? tagged(reading(a.rain_local, a.source_rain_local), "local")
+          : `<span class="lb-missing">${lbEscape(lbT(this._hass, "metric.rain_missing"))}</span>`);
+      }
+      if (typeof a.rain_now === "boolean") {
+        parts.push(tagged(reading(a.rain_now, a.source_rain_outside), a.rain_now_source));
+      }
+      if (lbHasValue(a.rain_minutes_until)) {
+        parts.push(tagged(locValue(a.rain_minutes_until, "min", a.source_rain_forecast), a.rain_forecast_source));
+      }
+      return parts.join(" · ") || unavailable();
     };
     const outdoorCo2 = () => {
       const source = a.source_outdoor_co2;
@@ -1402,7 +1574,7 @@ class LueftungsberaterCard extends HTMLElement {
       // A configured contact in grace/unavailable is not a proven closed window.
       window_state: windowContactMissing
         ? `<span class="lb-missing">${lbEscape(lbT(this._hass, "window_contact_unavailable"))}</span>`
-        : (a.window_open ? lbT(this._hass,"window.open") : lbT(this._hass,"recommendation.keep_closed")),
+        : (a.window_open ? lbT(this._hass,"window.value_open") : lbT(this._hass,"window.value_closed")),
       temp_in: locValue(this._displayTemperature(a.temperature_inside,tempUnit),tempUnit,a.source_temperature_inside),
       temp_out: locValue(this._displayTemperature(a.temperature_outside,tempUnit),tempUnit,a.source_temperature_outside),
       humidity_in: locValue(a.humidity_inside,"%",a.source_humidity_inside),
@@ -1412,18 +1584,18 @@ class LueftungsberaterCard extends HTMLElement {
       co2_in: (a.has_co2 === true && this._fmt(a.co2_ppm,0) === null)
         ? `<span class="lb-missing">${this._metric(lbT(this._hass,"co2.unavailable"),a.source_co2,lbT(this._hass,"co2.open"))}</span>`
         : this._fmt(a.co2_ppm,0) === null ? unavailable()
-        : this._metric(this._valueUnit(this._fmt(a.co2_ppm,0),"ppm")
-          + (a.co2_data_status === "grace" ? ` · ${lbT(this._hass,"co2.grace")}` : ""),
-          a.source_co2,lbT(this._hass,"co2.history")),
+        : this._metric(this._valueUnit(this._fmt(a.co2_ppm,0),"ppm"),
+          a.source_co2,lbT(this._hass,"co2.history"))
+          + (a.co2_data_status === "grace" ? ` · <span class="lb-technical">${lbEscape(lbT(this._hass,"co2.grace"))}</span>` : ""),
       co2_out: outdoorCo2(),
       surface_temp: locValue(this._displayTemperature(a.surface_temperature,tempUnit),tempUnit,a.source_surface_temperature),
       surface_humidity: locValue(a.surface_relative_humidity,"%",a.source_surface_temperature),
       mold_risk: !lbHasValue(a.surface_temperature) || !lbHasValue(a.surface_relative_humidity)
-        ? lbT(this._hass, "metric.not_assessable")
+        ? `<span class="lb-missing">${lbEscape(lbT(this._hass, "metric.not_assessable"))}</span>`
         : lbT(this._hass, a.mold_risk || a.mold_persistent ? "metric.yes" : "metric.no"),
       wind: locValue(a.wind_speed_kmh,"km/h",a.source_wind_outside),
       gust: locValue(a.wind_gust_kmh,"km/h",a.source_gust_outside),
-      rain: locValue(a.rain_minutes_until,"min",a.source_rain_outside),
+      rain: rain(),
     };
     const airKeys = {
       pm25: [["pm2_5","µg/m³",false]], pm10: [["pm10","µg/m³",false]],
@@ -1446,6 +1618,9 @@ class LueftungsberaterCard extends HTMLElement {
     // Only the explicit split layout may create separate inside/outside panels.
     const available = lbConfiguredFields(a);
     const values = this._metricItems(a,tempUnit);
+    if (a.has_window_contacts && lbWindowStatus(a, this._config?.remote_stale) === "unknown") {
+      values.last_airing = "—";
+    }
     const ordered = ["general", "inside", "outside"].flatMap(group =>
       lbFieldsInOrder(available, group, settings).filter(field => lbFieldVisible(field, settings)));
     const groups = [
@@ -1465,7 +1640,7 @@ class LueftungsberaterCard extends HTMLElement {
         const name = settings.labels?.[id] || (field[1] === "general"
           ? lbFieldLabel(this._hass,id)
           : `${lbT(this._hass, "editor."+field[1])} ${lbFieldLabel(this._hass,id)}`);
-        return `${this._escape(name)}: ${values[id] ?? lbT(this._hass,"metric.unavailable")}`;
+        return `${this._escape(name)}: ${values[id] ?? `<span class="lb-missing">${lbEscape(lbT(this._hass,"metric.unavailable"))}</span>`}`;
       });
       return `<div class="fact"><ha-icon icon="${safeIcon}"></ha-icon><span>${heading ? this._escape(heading)+": " : ""}${pieces.join(" · ")}</span></div>`;
     };
@@ -1528,6 +1703,9 @@ class LueftungsberaterCard extends HTMLElement {
   _customFacts(a, tempUnit, settings) {
     const available = lbConfiguredFields(a);
     const values = this._metricItems(a,tempUnit);
+    if (a.has_window_contacts && lbWindowStatus(a, this._config?.remote_stale) === "unknown") {
+      values.last_airing = "—";
+    }
     const sideOrder = settings.sides?.join(",") === "outside,inside" ? ["outside","inside"] : ["inside","outside"];
     const density = ["compact","normal","detailed"].includes(settings.density) ? settings.density : "normal";
     const renderField = (field) => {
@@ -1537,7 +1715,7 @@ class LueftungsberaterCard extends HTMLElement {
       // Only trusted MDI names are allowed to become element attributes.
       const safeIcon = /^mdi:[a-z0-9-]+$/.test(icon) ? icon : defaultIcon;
       const visibleLabel = this._escape(label);
-      return `<div class="lb-field"><ha-icon icon="${safeIcon}"></ha-icon><span class="lb-field-copy"><span class="lb-field-label">${visibleLabel}</span><span class="lb-field-value">${values[key] ?? lbEscape(lbT(this._hass, "metric.unavailable"))}</span></span></div>`;
+      return `<div class="lb-field"><ha-icon icon="${safeIcon}"></ha-icon><span class="lb-field-copy"><span class="lb-field-label">${visibleLabel}</span><span class="lb-field-value">${values[key] ?? `<span class="lb-missing">${lbEscape(lbT(this._hass, "metric.unavailable"))}</span>`}</span></span></div>`;
     };
     const fields = (group) => lbFieldsInOrder(available, group, settings).filter((f) => lbFieldVisible(f, settings));
     const generic = fields("general");
@@ -1640,6 +1818,9 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     this._advisorDiscoveryTimer = null;
     this._advisorDiscoveryDue = 0;
     this._localizedRenderScheduled = false;
+    this._remoteEpoch = 0;
+    this._remoteFailures = 0;
+    this._remoteLastRead = null;
     this._handleNavigation = () => this._destroyDialog();
   }
 
@@ -1656,6 +1837,10 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     lbStopRemoteEntryWatch(this);
     if (this._remoteTimer) clearInterval(this._remoteTimer);
     this._remoteTimer = null;
+    this._remoteEpoch++;
+    this._remoteReadFailed = true;
+    clearTimeout(this._remoteRetry);
+    this._remoteRetry = null;
     if (this._advisorDiscoveryTimer) clearTimeout(this._advisorDiscoveryTimer);
     this._advisorDiscoveryTimer = null;
     window.removeEventListener("location-changed", this._handleNavigation);
@@ -1691,10 +1876,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       if (signature === this._localRenderSignature) return;
       this._localRenderSignature = signature;
       this._renderOverview();
-      if (this._dialogMode === "instance") {
-        const group = this._findGroup(this._dialogGroupId);
-        if (group) this._renderInstanceDialog(group);
-      }
+      if (this._dialogMode === "instance") this._refreshRemoteDialog();
     }, delay);
   }
 
@@ -1718,7 +1900,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       const stateObj = states[entityId];
       return `${entityId}:${stateObj?.state || ""}:${stateObj?.last_updated || ""}`;
     });
-    return `${lbProfileSignature(hass)}|${advisors.join("|")}`;
+    return `${lbProfileSignature(hass)}|${hass.connected}|${advisors.join("|")}`;
   }
 
   set hass(hass) {
@@ -1727,25 +1909,34 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       this._destroyDialog();
     }
     const first = !this._hass;
+    const reconnect = !first && this._hass.connected === false && hass.connected !== false;
+    const connectionChanged = Boolean(this._remoteWatchConnection &&
+      this._remoteWatchConnection !== hass.connection);
+    if (reconnect || connectionChanged || (hass.connected === false && this._hass?.connected !== false)) {
+      this._remoteEpoch++;
+      this._remoteReadFailed = true;
+      this._remoteFailures = 0;
+      clearTimeout(this._remoteRetry);
+      this._remoteRetry = null;
+      this._localRenderSignature = null;
+    }
     const signature = this._localSignatureFor(hass);
     this._hass = hass;
     this._ensureShell();
     if (signature !== this._localRenderSignature) {
       this._localRenderSignature = signature;
       this._renderOverview();
-      if (this._dialogMode === "instance") {
-        const group = this._findGroup(this._dialogGroupId);
-        if (group && !group.remote) this._renderInstanceDialog(group);
-      }
+      if (this._dialogMode === "instance") this._refreshRemoteDialog();
     }
 
+    if (this._popupCard && this._openRoomRef?.remote && (hass.connected === false || reconnect || connectionChanged)) {
+      this._refreshRemoteDialog();
+    }
     if (this._popupCard && !this._openRoomRef?.remote) {
       this._popupCard.hass = hass;
     }
 
-    const connectionChanged = Boolean(this._remoteWatchConnection &&
-      this._remoteWatchConnection !== hass.connection);
-    if (first || connectionChanged) this._fetchRemote();
+    if (first || connectionChanged || reconnect) this._fetchRemote();
     lbEnsureRemoteEntryWatch(this);
     this._ensureRemoteTimer();
   }
@@ -1765,41 +1956,73 @@ class LueftungsberaterOverviewCard extends HTMLElement {
   }
 
   _ensureRemoteTimer() {
-    // Empty remote list (including purely local installs): no recurring calls.
-    if (!this.isConnected || !this._remoteGroups.length) {
+    // Successful empty discovery requires no further polling.
+    if (!this.isConnected || !this._remoteGroups.length || this._hass?.connected === false) {
       if (this._remoteTimer) clearInterval(this._remoteTimer);
       this._remoteTimer = null;
       return;
     }
-    if (!this._remoteTimer) this._remoteTimer = setInterval(() => this._fetchRemote(), 30000);
+    if (!this._remoteTimer) this._remoteTimer = setInterval(() => {
+      if (this._remoteExpired() && !this._remoteReadFailed) {
+        this._remoteReadFailed = true;
+        this._renderOverview();
+        this._refreshRemoteDialog();
+      }
+      return this._fetchRemote();
+    }, 30000);
+  }
+
+  _remoteExpired() {
+    return this._remoteLastRead != null && Date.now() - this._remoteLastRead >= 90000;
   }
 
   async _fetchRemote() {
-    if (!this._hass) return;
+    if (!this._hass || this._hass.connected === false) return;
     this._remoteNeedsDiscovery = false;
     if (this._remoteFetchBusy) {
       this._remoteRefreshPending = true;
       return;
     }
+    const epoch = this._remoteEpoch;
     this._remoteFetchBusy = true;
+    clearTimeout(this._remoteRetry);
+    this._remoteRetry = null;
+    let timeout;
     try {
       const message = { type: "lueftungsberater/remote_overview" };
-      let result;
-      if (typeof this._hass.callWS === "function") {
-        result = await this._hass.callWS(message);
-      } else if (this._hass.connection?.sendMessagePromise) {
-        result = await this._hass.connection.sendMessagePromise(message);
-      } else {
-        return;
-      }
-      this._remoteGroups = Array.isArray(result) ? result : [];
+      const request = typeof this._hass.callWS === "function" ? this._hass.callWS(message)
+        : this._hass.connection?.sendMessagePromise?.(message);
+      if (!request) return;
+      const result = await Promise.race([request, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Remote timeout")), 15000);
+      })]);
+      if (epoch !== this._remoteEpoch) return;
+      if (!Array.isArray(result)) throw new Error("Invalid remote overview");
+      this._remoteLastRead = Date.now();
+      this._remoteReadFailed = false;
+      this._remoteFailures = 0;
+      this._remoteGroups = result;
       this._ensureRemoteTimer();
       this._renderOverview();
       this._refreshRemoteDialog();
-    } catch (_err) {
-      // The backend coordinator owns the 3-minute grace period. A temporary
-      // frontend websocket hiccup must not invalidate a cached remote snapshot.
+    } catch (error) {
+      if (epoch !== this._remoteEpoch) return;
+      this._remoteReadFailed = true;
+      const denied = ["unauthorized","forbidden","permission_denied","not_admin","auth_invalid"]
+        .includes(error?.code ?? error?.error?.code);
+      if (denied) {
+        this._remoteGroups = [];
+        this._remoteRefreshPending = false;
+        this._ensureRemoteTimer();
+        if (this._openRoomRef?.remote) this._closeDialog();
+      } else if (this.isConnected && !this._remoteGroups.length && this._remoteFailures < 3) {
+        const delay = [5000,15000,30000][this._remoteFailures++];
+        this._remoteRetry = setTimeout(() => this._fetchRemote(), delay);
+      }
+      this._renderOverview();
+      this._refreshRemoteDialog();
     } finally {
+      clearTimeout(timeout);
       this._remoteFetchBusy = false;
       if (this._remoteRefreshPending) {
         this._remoteRefreshPending = false;
@@ -1879,10 +2102,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       this._localizedRenderScheduled = false;
       this._localRenderSignature = null;
       this._renderOverview();
-      if (this._dialogMode === "instance") {
-        const group = this._findGroup(this._dialogGroupId);
-        if (group) this._renderInstanceDialog(group);
-      }
+      if (this._dialogMode === "instance") this._refreshRemoteDialog();
       if (this._openRoomRef?.remote) this._refreshRemoteDialog();
     });
   }
@@ -1904,7 +2124,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       recommendation: (lbLocalizedEntityTexts(this._hass, a, () => {
         this._localizedTextsReady();
       })?.recommendation) || a.recommendation || lbT(this._hass, `recommendation.${state}`),
-      windowOpen: a.window_open === true && !["unavailable", "grace", "unknown"].includes(a.window_data_status),
+      windowOpen: lbWindowStatus(a, this._hass.connected === false || state === "unavailable") === "open",
       remoteAccess: a.remote_access_active === true,
       remote: false,
       index,
@@ -1956,9 +2176,13 @@ class LueftungsberaterOverviewCard extends HTMLElement {
   }
 
   _remoteRoom(group, room, index) {
-    const attrs = room?.attributes && typeof room.attributes === "object" ? room.attributes : {};
-    const state = String(room?.state || "unknown");
-    const status = lbPerspectiveStatus(attrs);
+    const source = room?.attributes && typeof room.attributes === "object" ? room.attributes : {};
+    const attrs = (group.cached || room?.stale === true || group.available === false)
+        && (source.has_window_contacts || typeof source.window_open === "boolean")
+      ? {...source, window_data_status: "stale"} : source;
+    const stale = Boolean(group.cached || room?.stale === true || group.available === false || room?.state === "unavailable");
+    const state = stale ? "unavailable" : String(room?.state || "unknown");
+    const status = stale ? "yellow" : lbPerspectiveStatus(attrs);
     const meta = this._statusMeta(status, attrs.display_mode || "ventilation");
     const legacyVentilationKey = lbLegacyVentilationRecommendation(attrs);
     const textAttributes = legacyVentilationKey
@@ -1966,7 +2190,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     const name = String(room?.name || attrs.room_name || attrs.friendly_name || `${lbT(this._hass, "overview.room")} ${index + 1}`);
     return {
       key: this._remoteRoomKey(group, room, index),
-      state,
+      stale, state,
       attributes: attrs,
       name,
       status,
@@ -1974,6 +2198,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       icon: meta.icon,
       rank: meta.rank,
       recommendation: (() => {
+        if (stale) return lbT(this._hass,"remote.offline");
         const translated = lbLocalizedEntityTexts(this._hass, textAttributes, () => {
           this._localizedTextsReady();
         })?.recommendation;
@@ -1983,8 +2208,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
           || lbT(this._hass, "recommendation.unknown");
         return translated || attrs.recommendation || lbT(this._hass, `recommendation.${state}`);
       })(),
-      windowOpen: attrs.window_open === true && attrs.window_data_status !== "unavailable"
-        && attrs.window_data_status !== "grace" && attrs.window_data_status !== "unknown",
+      windowOpen: lbWindowStatus(attrs, state === "unavailable") === "open",
       remoteAccess: false,
       remote: true,
       index,
@@ -1997,6 +2221,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
         id: String(rawGroup.id),
         name: String(rawGroup.name || lbT(this._hass, "assistant_name")),
         available: rawGroup.available !== false,
+        cached: rawGroup.cached === true || this._remoteReadFailed || this._remoteExpired() || this._hass.connected === false,
         remote: true,
         rooms: [],
       };
@@ -2039,11 +2264,11 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     if (room.remoteAccess) {
       badges.push(`<span class="badge remote"><ha-icon icon="mdi:lan-connect"></ha-icon>${lbEscape(lbT(this._hass, "overview.remote_used"))}</span>`);
     }
-    const badge = badges.join("");
+    const badge = `<span class="room-badges">${badges.join("")}</span>`;
     return `
       <button type="button" class="room-row ${room.cls}" data-room-key="${this._escape(room.key)}" data-group-id="${this._escape(groupId)}">
         <ha-icon class="status-icon" icon="${room.icon}"></ha-icon>
-        <span class="room-line"><strong>${this._escape(room.name)}</strong><span class="separator"> · </span><span>${this._escape(room.recommendation)}</span></span>
+        <span class="room-line"><strong>${this._escape(room.name)}</strong><span class="separator"> · </span><span${room.stale || (["unknown","unavailable"].includes(room.state) || room.attributes?.reason_key === "incomplete_data" || room.attributes?.recommendation_key === "window_state_unknown") && !room.attributes?.safety_lock ? ' class="lb-technical"' : ""}>${this._escape(room.recommendation)}</span></span>
         ${badge}
         <ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon>
       </button>`;
@@ -2073,7 +2298,8 @@ class LueftungsberaterOverviewCard extends HTMLElement {
       <style>
         :host { --lb-green: var(--success-color, #43a047); --lb-yellow: #f9c74f; --lb-orange: #f57c00; --lb-red: var(--error-color, #db4437); --lb-lock: #111; display: block; }
         ha-card { overflow: hidden; padding: 0; }
-        .overview-title { padding: 12px 16px 9px; color: var(--primary-text-color); font-size: 17px; font-weight: 700; border-bottom: 1px solid var(--divider-color); }
+        #overview, .dialog-body { container-type: inline-size; }
+        .overview-title { overflow-wrap: anywhere; padding: 12px 16px 9px; color: var(--primary-text-color); font-size: 17px; font-weight: 700; border-bottom: 1px solid var(--divider-color); }
         .room-row, .group-row { --row-accent: var(--lb-green); appearance: none; width: 100%; min-width: 0; border: 0; border-top: 1px solid var(--divider-color); border-left: 4px solid var(--row-accent); background: transparent; color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
         .room-row:first-child, .group-row:first-child { border-top: 0; }
         .room-row.yellow, .group-row.yellow { --row-accent: var(--lb-yellow); }
@@ -2082,7 +2308,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
         .room-row.locked, .group-row.locked { --row-accent: var(--lb-lock); background: #fff; color: #111; box-shadow: inset 0 0 0 1px #111; }
         .room-row.locked .room-line, .room-row.locked .room-line strong, .group-row.locked .group-copy, .group-row.locked .group-copy strong, .group-row.locked .group-copy small { color: #111; }
         .group-row.unavailable { --row-accent: var(--secondary-text-color); opacity: .75; cursor: default; }
-        .room-row { display: grid; grid-template-columns: 27px minmax(0, 1fr) auto 22px; gap: 8px; align-items: center; min-height: 48px; padding: 9px 10px 9px 12px; }
+        .room-row { display: grid; grid-template-columns: 27px minmax(0, 1fr) minmax(0, max-content) 22px; gap: 8px; align-items: center; min-height: 48px; padding: 9px 10px 9px 12px; }
         .group-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 22px; gap: 9px; align-items: center; min-height: 56px; padding: 10px 12px; }
         .room-row:not(:disabled):hover, .room-row:focus-visible, .group-row:not(:disabled):hover, .group-row:focus-visible { background: color-mix(in srgb, var(--row-accent) 7%, transparent); outline: none; }
         .status-icon { --mdc-icon-size: 22px; color: var(--row-accent); }
@@ -2090,6 +2316,8 @@ class LueftungsberaterOverviewCard extends HTMLElement {
         .room-line { min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
         .room-line strong { font-weight: 700; }
         .separator { color: var(--secondary-text-color); }
+        .room-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; min-width: 0; max-width: 9em; }
+        .room-row .room-badges .badge { box-sizing: border-box; max-width: 100%; margin: 0; white-space: normal; overflow-wrap: anywhere; }
         .badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; margin-left: 4px; border-radius: 999px; background: color-mix(in srgb, var(--primary-color) 12%, transparent); color: var(--primary-text-color); font-size: 10px; font-weight: 600; white-space: nowrap; }
         .badge.remote { background: color-mix(in srgb, var(--info-color, #039be5) 12%, transparent); }
         .badge ha-icon { --mdc-icon-size: 13px; color: var(--primary-color); }
@@ -2109,10 +2337,19 @@ class LueftungsberaterOverviewCard extends HTMLElement {
         .dialog-title { padding: 0 8px; text-align: center; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .dialog-action { appearance: none; width: 40px; height: 40px; margin: 6px; border: 0; border-radius: 50%; background: transparent; color: var(--primary-text-color); cursor: pointer; display: grid; place-items: center; }
         .dialog-action:hover, .dialog-action:focus-visible { background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); outline: none; }
+        ${LB_TECHNICAL_STYLE}
         .dialog-action.hidden { visibility: hidden; }
         .dialog-body { min-height: 0; overflow: auto; padding: 0; }
         .detail-wrap { padding: 12px; }
-        @media (max-width: 520px) { dialog { width: calc(100vw - 16px); max-height: calc(100vh - 32px); } .dialog-shell { max-height: calc(100vh - 32px); } .room-row { grid-template-columns: 25px minmax(0,1fr) auto 20px; gap: 6px; } }
+        @media (max-width: 520px) { dialog { width: calc(100vw - 16px); max-height: calc(100vh - 32px); } .dialog-shell { max-height: calc(100vh - 32px); } .room-row { grid-template-columns: 25px minmax(0,1fr) minmax(0,max-content) 20px; gap: 6px; } }
+        @container (max-width: 320px) {
+          .room-row { grid-template-columns: 25px minmax(0, 1fr) 20px; gap: 6px; }
+          .room-row .room-line { grid-column: 1 / -1; grid-row: 2; }
+          .room-row .room-badges { max-width: 100%; }
+          .room-row .badge { flex-wrap: wrap; }
+          .room-row .chevron { grid-column: 3; grid-row: 1; }
+          .group-copy strong { white-space: normal; overflow-wrap: anywhere; }
+        }
       </style>
       <ha-card><div id="overview"></div></ha-card>`;
   }
@@ -2212,6 +2449,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     this._destroyPopupCard();
     this._dialogMode = null;
     this._dialogGroupId = null;
+    this._dialogRemote = false;
     this._openRoomRef = null;
     this._dialogLocation = null;
   }
@@ -2238,6 +2476,10 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     const dialog = this._ensureDialog();
     const body = dialog.querySelector("#dialog-body");
     if (!body) return;
+    if (!group.available) {
+      body.innerHTML = `<div class="remote-note"><span class="lb-technical">${lbEscape(lbT(this._hass, "overview.not_reachable"))}</span></div>`;
+      return;
+    }
     body.innerHTML = group.rooms.map((room) => this._roomRow(room, group.id)).join("");
     body.querySelectorAll("[data-room-key]").forEach((element) => {
       element.addEventListener("click", () => this._showRoom(element.dataset.groupId, element.dataset.roomKey, true));
@@ -2249,6 +2491,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     if (!group || !group.available || !group.rooms.length) return;
     this._destroyPopupCard();
     this._dialogMode = "instance";
+    this._dialogRemote = Boolean(group.remote);
     this._dialogGroupId = group.id;
     this._openRoomRef = null;
     this._setDialogHeader(group.name, false);
@@ -2273,7 +2516,7 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     const card = document.createElement("lueftungsberater-card");
     const display = this._config.display_settings ? {display_settings: this._config.display_settings} : {};
     if (room.remote) {
-      card.setConfig({ ...display, remote_snapshot: { state: room.state, attributes: room.attributes }, name: room.name, force_expanded: true, storage_key: room.key });
+      card.setConfig({ ...display, remote_stale: room.stale, remote_snapshot: { state: room.state, attributes: room.attributes }, name: room.name, force_expanded: true, storage_key: room.key });
     } else {
       card.setConfig({ ...display, entity: room.entityId, name: room.name, force_expanded: true });
     }
@@ -2285,9 +2528,10 @@ class LueftungsberaterOverviewCard extends HTMLElement {
 
   _refreshRemoteDialog() {
     if (this._dialogMode === "instance") {
-      const group = this._findGroup(this._dialogGroupId);
-      if (!group || !group.remote) return;
-      if (!group.available || !group.rooms.length) {
+      const matches = this._groups().filter(g => g.id === this._dialogGroupId &&
+        Boolean(g.remote) === this._dialogRemote);
+      const group = matches.length === 1 ? matches[0] : null;
+      if (!group || (group.available && !group.rooms.length)) {
         this._closeDialog();
         return;
       }
@@ -2297,14 +2541,21 @@ class LueftungsberaterOverviewCard extends HTMLElement {
     }
 
     if (!this._popupCard || !this._openRoomRef?.remote) return;
-    const group = this._findGroup(this._openRoomRef.groupId);
+    const groups = this._groups().filter(g => g.remote && g.id === this._openRoomRef.groupId);
+    const group = groups.length === 1 ? groups[0] : null;
     const room = group?.rooms?.find((candidate) => candidate.key === this._openRoomRef.roomKey);
+    // Only an authoritative inventory can withdraw a room. A connection
+    // loss keeps the individual room dialog open, visibly marked stale.
+    if (this._remoteLastRead && !this._remoteReadFailed && (!group || (group.available && !room))) {
+      this._closeDialog();
+      return;
+    }
     if (!group?.available || !room) {
       this._popupCard.setConfig({ ...this._popupCard._config, remote_stale: true });
       this._popupCard.hass = this._hass;
       return;
     }
-    this._popupCard.setConfig({ ...this._popupCard._config, remote_stale: false, remote_snapshot: { state: room.state, attributes: room.attributes }, name: room.name, force_expanded: true, storage_key: room.key });
+    this._popupCard.setConfig({ ...this._popupCard._config, remote_stale: room.stale, remote_snapshot: { state: room.state, attributes: room.attributes }, name: room.name, force_expanded: true, storage_key: room.key });
     this._popupCard.hass = this._hass;
   }
 }
@@ -2839,6 +3090,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
         .lb-editor-empty { color:var(--secondary-text-color); font-size:12px; }
         .lb-reset { background:transparent; border:1px solid var(--divider-color); padding:10px; border-radius:8px; color:var(--error-color); cursor:pointer; }
         .hint { color: var(--secondary-text-color); font-size: 12px; line-height: 1.4; }
+      ${LB_TECHNICAL_STYLE}
       </style>
       <div class="editor">
         <label class="title">${lbEscape(lbT(this._hass, "editor.title"))}<input id="title" type="text" value="${this._escape(this._config.title || "")}" /></label>
@@ -2851,7 +3103,7 @@ class LueftungsberaterOverviewCardEditor extends HTMLElement {
             return `<div class="group" data-group-id="${this._escape(group.id)}">
               <div class="group-head">
                 <input type="checkbox" data-group-toggle="${this._escape(group.id)}" ${groupChecked ? "checked" : ""}/>
-                <span class="group-copy"><strong>${this._escape(group.name)}</strong><small>${this._escape(groupType + reachability)}</small></span>
+                <span class="group-copy"><strong>${this._escape(group.name)}</strong><small>${this._escape(groupType)}${reachability ? `<span class="lb-technical">${this._escape(reachability)}</span>` : ""}</small></span>
                 <span class="order">
                   <button type="button" data-group-move="${this._escape(group.id)}" data-delta="-1" title="${this._escape(lbT(this._hass, "editor.move_up"))}" ${groupIndex === 0 ? "disabled" : ""}><ha-icon icon="mdi:chevron-up"></ha-icon></button>
                   <button type="button" data-group-move="${this._escape(group.id)}" data-delta="1" title="${this._escape(lbT(this._hass, "editor.move_down"))}" ${groupIndex === groups.length - 1 ? "disabled" : ""}><ha-icon icon="mdi:chevron-down"></ha-icon></button>
@@ -3814,7 +4066,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     // then; don't silently replace it based on today's display mode.
     const key=decision.key || (perspective==='room_air'
       ? attrs.room_recommendation_key : attrs.ventilation_recommendation_key);
-    return {key,color:color||null};
+    return key ? {key,color:color||null} : null;
   }
   _statusPaint(status) {
     return ({green:'var(--success-color,#43a047)',yellow:'#f9c74f',orange:'#f57c00',red:'var(--error-color,#db4437)',locked:'#ffffff'})[status]||'var(--secondary-text-color,#999)';
@@ -4190,10 +4442,10 @@ class LueftungsberaterHistoryCard extends HTMLElement {
           value+=` (≈ ${this._fmt(nearest.v)} ${m.unit})`;
         }
       }
-      return `<span class="reading"><span class="line ${m.key.endsWith('_out')?'outside':''}" style="--metric-color:${this._color(m.key,i)}"></span><span>${this._esc(lbHistoryLabel(this._hass,m.key))}</span><strong>${this._esc(value)}</strong></span>`;
+      return `<span class="reading"><span class="line ${m.key.endsWith('_out')?'outside':''}" style="--metric-color:${this._color(m.key,i)}"></span><span>${this._esc(lbHistoryLabel(this._hass,m.key))}</span><strong${value==='—'?' class="lb-technical"':''}>${this._esc(value)}</strong></span>`;
     }).join('');
-    return `<div class="status"><strong>${this._esc(displayedTime)}</strong><span class="dot" style="background:${this._statusPaint(decision?.color)}"></span><span class="status-label">${this._esc(label)}</span></div>
-      ${decision&&!decision.color?`<div class="hint">${lbEscape(t('noColor'))}</div>`:''}<div class="values">${lines}</div>`;
+    return `<div class="status"><strong>${this._esc(displayedTime)}</strong><span class="dot" style="background:${this._statusPaint(decision?.color)}"></span><span class="status-label${decision && decision.key!=='window_state_unknown'?'':' lb-technical'}">${this._esc(label)}</span></div>
+      ${decision&&!decision.color?`<div class="hint lb-technical">${lbEscape(t('noColor'))}</div>`:''}<div class="values">${lines}</div>`;
   }
   async _retryHistoryRecording() {
     if (this._historyRetryBusy || this._historyStoreReadonly ||
@@ -4388,7 +4640,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     const strips=this._statusStrips(plotLeft,plotRight);
     const statusLane=`<g data-room-status-row><text x="${plotLeft}" y="18" font-size="12" font-weight="600" fill="currentColor">${this._esc(t('roomStatus'))}</text>
       <line x1="${plotLeft}" y1="50" x2="${plotRight}" y2="50" stroke="var(--divider-color,#666)" stroke-opacity=".7"/></g>`;
-    const emptyPlot=n&&!hasSamples?`<text x="${(plotLeft+plotRight)/2}" y="${py(.56)}" text-anchor="middle" font-size="13" fill="currentColor" opacity=".8">${this._esc(t(this._loading?'loading':'nohistory'))}</text>`:'';
+    const emptyPlot=n&&!hasSamples?`<text${this._loading?'':' class="lb-technical"'} x="${(plotLeft+plotRight)/2}" y="${py(.56)}" text-anchor="middle" font-size="13" fill="currentColor" opacity=".8">${this._esc(t(this._loading?'loading':'nohistory'))}</text>`:'';
     const showDetails = this._cursor !== null || this._isExpanded();
     const detailMarkup = showDetails ? this._cursorDetail(entries,at,t) : "";
     this.shadowRoot.innerHTML=`<style>
@@ -4402,6 +4654,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       .focus-row{margin:8px 0 6px;display:grid;gap:6px}.focus-label{font-size:12px;color:var(--secondary-text-color)}.focus-buttons{display:flex;gap:5px;flex-wrap:wrap}.focus-buttons button{font:inherit;font-size:12px;color:var(--primary-text-color);background:transparent;border:1px solid var(--divider-color,#666);border-radius:999px;padding:6px 12px;min-height:32px;cursor:pointer}.focus-buttons button[aria-pressed=true]{background:var(--secondary-background-color,#404348);border-color:var(--primary-color,#888);font-weight:600}
       .status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}.dot{width:9px;height:9px;border-radius:9px;display:inline-block}
       .values{display:flex;gap:6px 16px;flex-wrap:wrap;margin-top:7px}.reading{display:flex;align-items:center;gap:6px;font-size:14px}
+      ${LB_TECHNICAL_STYLE}
       .reading strong{font-variant-numeric:tabular-nums} .status-label{font-weight:600}
       .key{font-size:12px;color:var(--secondary-text-color)}
       @media(max-width:520px){ha-card{padding:12px} h3{font-size:16px}.reading{width:100%;justify-content:space-between}.reading strong{margin-left:auto} }
@@ -4411,11 +4664,11 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       <rect x="${plotLeft}" y="0" width="${plotRight-plotLeft}" height="${height}" fill="transparent" data-hit/>
       <text x="${plotLeft}" y="${height-11}" font-size="11" fill="currentColor" opacity=".7">${this._esc(this._historyAxisLabel(this._start??Date.now(),this._end??Date.now(),this._config.hours))}</text>
       <text x="${plotRight}" y="${height-11}" font-size="11" fill="currentColor" text-anchor="end" opacity=".7">${this._esc(this._historyAxisLabel(this._end??Date.now(),this._start??Date.now(),this._config.hours))}</text>
-      </svg></div>${condensed?`<p class="hint" data-condensed-gaps>${lbEscape(t('condensedGaps'))}</p>`:''}${this._outageCondensed?`<p class="hint" data-condensed-outages>${this._esc(lbT(this._hass, 'history.numerous_short_sensor_outages_were_condensed'))}</p>`:''}${this._historyInvalidUnits?`<p class="hint" data-unsupported-units>${lbEscape(t('unsupportedUnits'))}</p>`:''}`:`<p class="hint">${lbEscape(t('empty'))}</p>`}
+      </svg></div>${condensed?`<p class="hint lb-technical" data-condensed-gaps>${lbEscape(t('condensedGaps'))}</p>`:''}${this._outageCondensed?`<p class="hint lb-technical" data-condensed-outages>${this._esc(lbT(this._hass, 'history.numerous_short_sensor_outages_were_condensed'))}</p>`:''}${this._historyInvalidUnits?`<p class="hint lb-technical" data-unsupported-units>${lbEscape(t('unsupportedUnits'))}</p>`:''}`:`<p class="hint lb-technical">${lbEscape(t('empty'))}</p>`}
       <button type="button" class="detail-toggle" data-details-toggle aria-expanded="${showDetails}" aria-controls="lb-readings"><ha-icon icon="mdi:chevron-${showDetails?'up':'down'}"></ha-icon>${this._esc(t('details'))}</button>
       <div class="detail" id="lb-readings" data-cursor-detail ${showDetails?'':'hidden'}>${detailMarkup}</div>
-      <p class="hint">${this._esc(this._notice||t('units'))}${Number(this._config.hours)===720?' · '+lbEscape(t('retention')):''}</p>
-      ${this._recorderExcluded?.length ? `<p class="hint" data-recorder-excluded>${this._esc(lbT(this._hass, 'history.recorder_excluded'))}${this._esc(this._recorderExcluded.join(', '))}. ${this._esc(lbT(this._hass, 'history.recorder_help'))}</p>`:''}
+      <p class="hint">${this._notice?`<span class="lb-technical">${this._esc(this._notice)}</span>`:this._esc(t('units'))}${Number(this._config.hours)===720?' · '+lbEscape(t('retention')):''}</p>
+      ${this._recorderExcluded?.length ? `<p class="hint lb-technical" data-recorder-excluded>${this._esc(lbT(this._hass, 'history.recorder_excluded'))}${this._esc(this._recorderExcluded.join(', '))}. ${this._esc(lbT(this._hass, 'history.recorder_help'))}</p>`:''}
       ${this._failedHistoryMetrics?.length && !this._historyStoreReadonly && this._hass?.user?.is_admin===true
         ? `<button type="button" data-history-retry ${this._historyRetryBusy?'disabled':''}>${lbEscape(lbT(this._hass, 'history.retry_history_recording'))}</button>` : ''}
       </ha-card>`;

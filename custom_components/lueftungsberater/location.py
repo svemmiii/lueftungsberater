@@ -109,7 +109,7 @@ def effective_location(hass: HomeAssistant, entry: ConfigEntry) -> EffectiveLoca
                     updated_at=reported_at or now,
                     available=(position_valid and age is not None and timedelta(0) <= age <= LOCATION_TRACKER_MAX_REPORT_AGE),
                     accuracy_m=accuracy,
-                    position_valid=position_valid,
+                    position_valid=position_valid and age is not None and age >= timedelta(0),
                 )
 
         # Home must not silently become the position of an explicitly selected
@@ -166,7 +166,12 @@ def materially_changed(
                 or (previous.elevation is None) != (current.elevation is None)
                 or (previous.elevation is not None and current.elevation is not None
                     and abs(previous.elevation - current.elevation) >= 1.0))
+    if not current.available:
+        return False
     if distance_km(previous, current) >= LOCATION_MOVE_THRESHOLD_KM:
         return True
     moment = now or dt_util.utcnow()
-    return moment - previous.updated_at >= LOCATION_MAX_MOBILE_AGE
+    # Only a newer report can refresh a throttled position. A held fix
+    # retains its source timestamp throughout the entire grace period.
+    return (current.updated_at > previous.updated_at
+            and moment - previous.updated_at >= LOCATION_MAX_MOBILE_AGE)

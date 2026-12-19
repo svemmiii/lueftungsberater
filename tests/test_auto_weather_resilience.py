@@ -385,7 +385,9 @@ def test_missing_or_wet_forecast_never_implies_improving_weather(condition, wind
     assert result[0] != "improving"
 
 
-async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(hass, freezer, enable_custom_integrations):
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("delayed", [False, True])
+async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(hass, freezer, enable_custom_integrations, delayed):
     from homeassistant.config_entries import ConfigEntryState
     from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
     from custom_components.lueftungsberater.outside import LueftungsberaterOutsideCoordinator
@@ -404,6 +406,10 @@ async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(h
     async def route(session, url, **kwargs):
         if url == META_URL:
             return await metadata()
+        if delayed and retry.await_count:
+            # Allow the simultaneous HA expiry callback to win the race.
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
         return await retry(session, url, **kwargs)
 
     with (
@@ -432,6 +438,15 @@ async def test_real_shared_coordinator_fires_one_retry_and_cancels_on_shutdown(h
             unsubscribe = coordinator.async_add_listener(observe_forecast)
             try:
                 freezer.tick(timedelta(seconds=61))
+                async_fire_time_changed(hass, ap.dt_util.utcnow())
+                # Freezegun freezes loop.time() as well. If the expiry tick
+                # published first, HA queues the fresh result for its cooldown.
+                # Complete the actual transport, then drive that timer. The
+                # independent wall-clock guard above fails on a stalled task.
+                task = coordinator._forecast_task
+                if task is not None:
+                    await asyncio.shield(task)
+                freezer.tick(timedelta(seconds=11))
                 async_fire_time_changed(hass, ap.dt_util.utcnow())
                 await asyncio.wait_for(published.wait(), timeout=5)
             finally:

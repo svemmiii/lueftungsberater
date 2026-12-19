@@ -61,7 +61,7 @@ def test_expired_cap_is_not_active():
         assert ap._parse_cap_document(cap(expires='2026-10-01T00:00:00Z'),50,5.5) is None
 
 @pytest.mark.asyncio
-async def test_failed_cap_is_unknown_and_retried(hass):
+async def test_failed_cap_is_unknown_and_retried(hass, installed_regions):
     feed='''<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2"><entry><id>x</id><cap:geocode><cap:valueName>EMMA_ID</cap:valueName><cap:value>BE001</cap:value></cap:geocode><link type="application/cap+xml" href="https://feeds.meteoalarm.org/one.cap"/></entry></feed>'''
     state=ap.AutoProviderState(); loc=replace(LOCATION,latitude=50,longitude=5.5,country='BE')
     with patch.object(ap,'_get_text',AsyncMock(side_effect=[feed,RuntimeError('offline'),feed,cap()])) as get:
@@ -72,7 +72,7 @@ async def test_failed_cap_is_unknown_and_retried(hass):
     assert get.await_count==4
 
 @pytest.mark.asyncio
-async def test_all_cap_links_are_processed_beyond_forty(hass):
+async def test_all_cap_links_are_processed_beyond_forty(hass, installed_regions):
     feed='<feed xmlns="http://www.w3.org/2005/Atom">'+''.join(f'<entry><id>x{i}</id><link type="application/cap+xml" href="https://feeds.meteoalarm.org/{i}.cap"/></entry>' for i in range(45))+'</feed>'
     docs=[cap(polygon='50,6 50,7 51,7 51,6 50,6').replace('id-1',f'id-{i}') for i in range(45)]
     with patch.object(ap,'_get_text',AsyncMock(side_effect=[feed]+docs)):

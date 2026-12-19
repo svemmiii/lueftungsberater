@@ -1695,13 +1695,18 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
                 ("outside", baseline_urgency, baseline_mode, baseline_caution)
             )
 
-        beneficial = [item for item in candidates if _action_semantic(item[2]) == "beneficial"]
-        tradeoffs = [item for item in candidates if _action_semantic(item[2]) == "tradeoff"]
-        harmful = [item for item in candidates if _action_semantic(item[2]) == "harmful"]
-        strong_harmful = [
-            item for item in candidates if _action_semantic(item[2]) == "strong_harmful"
-        ]
-        neutral = [item for item in candidates if _action_semantic(item[2]) == "neutral"]
+        # Classify each candidate once. Keep the original within-group
+        # ordering, including the tie-break order used by max() below.
+        grouped = {kind: [] for kind in (
+            "beneficial", "tradeoff", "harmful", "strong_harmful", "neutral"
+        )}
+        for item in candidates:
+            grouped[_action_semantic(item[2])].append(item)
+        beneficial = grouped["beneficial"]
+        tradeoffs = grouped["tradeoff"]
+        harmful = grouped["harmful"]
+        strong_harmful = grouped["strong_harmful"]
+        neutral = grouped["neutral"]
 
         # Resolve *all* candidates through the same two-sided merge. The best
         # opening signal is chosen from beneficial + genuine trade-offs, while
@@ -3044,4 +3049,6 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         air_quality_trend=data.air_quality_trend,
         air_quality_history_samples=data.air_quality_history_samples,
         active_reasons=tuple(item[0] for item in active_needs),
+        helpful_needs=tuple(item[0] for item in opening_candidates)
+        if active_needs and hard_mode is None else (),
     )

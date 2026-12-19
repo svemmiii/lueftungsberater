@@ -275,6 +275,10 @@ class WeatherAssessment:
     source_wind: str | None = None
     source_gust: str | None = None
     source_rain: str | None = None
+    local_rain: bool | None = None
+    rain_now_source: str | None = None
+    rain_weather_entity: str | None = None
+    rain_forecast_source: str | None = None
     local_station_values: dict[str, float] = field(default_factory=dict)
     temperature_source_kind: str | None = None
     humidity_source_kind: str | None = None
@@ -348,6 +352,7 @@ class WarningAssessment:
     # Kept separate from display/legacy IDs so existing configurations and
     # persisted windows remain readable after an update.
     warning_cap_identities: dict[str, set[str]] = field(default_factory=dict)
+    retired_cap: set[tuple[str, str, str]] = field(default_factory=set)
     # Collision-safe per-hazard identities; never keyed by the short warning ID.
     # Two CAP senders can issue the same ID within one NINA provider.
     warning_components: list[dict[str, str]] = field(default_factory=list)
@@ -1086,6 +1091,34 @@ def _local_station_air_quality(
 
 
 
+def _local_rain_reading(hass: HomeAssistant, entity_id: str) -> bool | None:
+    """Only explicit binary states or fresh intensity, never a daily total."""
+    state = hass.states.get(entity_id)
+    if entity_id.startswith("binary_sensor."):
+        if state is not None and state.state in {"on", "off"}:
+            return state.state == "on"
+    elif state_is_fresh(state):
+        device_class = str(state.attributes.get("device_class") or "").lower()
+        unit = str(state.attributes.get("unit_of_measurement") or "").lower()
+        if device_class == "precipitation_intensity" or unit in {
+            "mm/h", "mm/d", "in/h", "in/d", "mm/hr", "in/hr", "mm/day", "in/day",
+        }:
+            value = _float(state.state)
+            if value is not None and value >= 0:
+                return value > 0
+    return None
+
+
+def _read_local_rain(hass, entry, result):
+    if entity_id := _manual_override(entry, CONF_OUTDOOR_RAIN):
+        result.source_entities.add(entity_id)
+        result.local_rain = _local_rain_reading(hass, entity_id)
+        if result.local_rain is not None:
+            result.rain_now = result.local_rain
+            result.source_rain = entity_id
+            result.rain_now_source = "local"
+
+
 def _apply_local_weather_overrides(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -1127,25 +1160,7 @@ def _apply_local_weather_overrides(
             result.wind_gust_kmh = normalized
             result.source_gust = local_gust_id
 
-    local_rain_id = _manual_override(entry, CONF_OUTDOOR_RAIN)
-    if local_rain_id:
-        result.source_entities.add(local_rain_id)
-        rain_state = hass.states.get(local_rain_id)
-        if local_rain_id.startswith("binary_sensor."):
-            if rain_state is not None and rain_state.state in {"on", "off"}:
-                result.rain_now = rain_state.state == "on"
-                result.source_rain = local_rain_id
-        elif state_is_fresh(rain_state):
-            device_class = str(rain_state.attributes.get("device_class") or "").lower()
-            unit = str(rain_state.attributes.get("unit_of_measurement") or "").lower()
-            intensity_units = {
-                "mm/h", "mm/d", "in/h", "in/d", "mm/hr", "in/hr", "mm/day", "in/day",
-            }
-            if device_class == "precipitation_intensity" or unit in intensity_units:
-                rain_value = _float(rain_state.state)
-                if rain_value is not None and rain_value >= 0:
-                    result.rain_now = rain_value > 0
-                    result.source_rain = local_rain_id
+    _read_local_rain(hass, entry, result)
 
 
 def _apply_local_air_quality(
@@ -1330,6 +1345,11 @@ def _automatic_weather_assessment(
     result.forecast_error = forecast_diagnostics["error"]
     result.forecast_next_retry = forecast_diagnostics["next_retry"]
 
+    if data is not None and (data.precipitation is not None or condition):
+        field_name = "condition" if condition in RAIN_CONDITIONS and not data.precipitation else "precipitation"
+        measurement = data.measurement_sources.get(field_name) or {}
+        provider = measurement.get("provider") if isinstance(measurement, dict) else None
+        result.rain_now_source = provider if provider in {"dwd_station", "dwd_icon", "open_meteo"} else "weather"
     _apply_local_weather_overrides(hass, entry, result)
     _apply_local_air_quality(hass, entry, result)
     _apply_live_weather_safety(
@@ -1353,6 +1373,7 @@ def _automatic_weather_assessment(
         if precipitation > 0 or probability >= 50 or forecast_condition in RAIN_CONDITIONS:
             result.rain_soon = True
             result.rain_minutes_until = max(0.0, (stamp_key - now_key).total_seconds() / 60.0)
+            result.rain_forecast_source = "open_meteo"
             break
 
     (
@@ -1381,6 +1402,11 @@ def weather_assessment(
     weather_entity_id = entry.data.get(CONF_WEATHER)
 
     if not isinstance(weather_entity_id, str) or not weather_entity_id:
+        # Without a selected provider, preserve the existing assessment policy
+        # while still reporting the independent contact value.
+        if local_rain := _manual_override(entry, CONF_OUTDOOR_RAIN):
+            result.source_entities.add(local_rain)
+            result.local_rain = _local_rain_reading(hass, local_rain)
         temp_override = _manual_override(entry, CONF_OUTDOOR_TEMP)
         humidity_override = _manual_override(entry, CONF_OUTDOOR_HUMIDITY)
 
@@ -1567,6 +1593,8 @@ def weather_assessment(
     condition = state.state if weather_available else ""
     if weather_available:
         result.rain_now = condition in RAIN_CONDITIONS
+        result.rain_now_source = "weather" if condition else None
+        result.rain_weather_entity = weather_entity_id if condition else None
         if condition == "pouring":
             result.weather_reason_key = "weather_heavy_rain_current"
 
@@ -1598,33 +1626,7 @@ def weather_assessment(
             result.wind_gust_kmh = normalized
             result.source_gust = local_gust_id
 
-    local_rain_id = _manual_override(entry, CONF_OUTDOOR_RAIN)
-    if local_rain_id:
-        result.source_entities.add(local_rain_id)
-        rain_state = hass.states.get(local_rain_id)
-        if local_rain_id.startswith("binary_sensor."):
-            # Event-driven binary sensors may legitimately keep the same state
-            # for hours. Availability + an explicit on/off state is authoritative;
-            # a 30-minute numeric-sensor freshness rule would create false clears.
-            if rain_state is not None and rain_state.state in {"on", "off"}:
-                result.rain_now = rain_state.state == "on"
-                result.source_rain = local_rain_id
-        elif state_is_fresh(rain_state):
-            # Only a current precipitation *intensity* may answer "is it raining
-            # now?". Accumulated daily/total precipitation must never be treated
-            # as a live rain flag merely because its value remains above zero.
-            device_class = str(rain_state.attributes.get("device_class") or "").lower()
-            unit = str(rain_state.attributes.get("unit_of_measurement") or "").lower()
-            intensity_units = {
-                "mm/h", "mm/d", "in/h", "in/d",
-                "mm/hr", "in/hr", "mm/day", "in/day",
-            }
-            if device_class == "precipitation_intensity" or unit in intensity_units:
-                rain_value = _float(rain_state.state)
-                if rain_value is not None and rain_value >= 0:
-                    result.rain_now = rain_value > 0
-                    result.source_rain = local_rain_id
-
+    _read_local_rain(hass, entry, result)
     _apply_live_weather_safety(result, condition, condition_source=weather_entity_id)
 
     if not weather_available:
@@ -1642,6 +1644,8 @@ def weather_assessment(
         current_value = _state_float(hass.states.get(current_radar))
         if current_value is not None and current_value > 0:
             result.rain_now = True
+            result.source_rain = current_radar
+            result.rain_now_source = "dwd_radar"
 
     if next_radar:
         next_state = hass.states.get(next_radar)
@@ -1666,6 +1670,7 @@ def weather_assessment(
             now = dt_util.utcnow()
             if now <= next_dt:
                 result.rain_minutes_until = (next_dt - now).total_seconds() / 60.0
+                result.rain_forecast_source = "dwd_radar"
                 # Keep the old boolean as a compatibility signal for exported
                 # diagnostics/legacy inputs; the engine now decides whether the
                 # forecast is actually relevant to the expected airing duration.
@@ -2474,8 +2479,8 @@ def _evaluate_nina_like_entities(
         reference_cap_identities: dict[str, set[str]] = {}
         if air_state == "clear":
             for raw in (
-                *(state.attributes.get(field) for field in ("references", "reference") if live_active),
-                *(full.get(field) for field in ("references", "reference")),
+                *(state.attributes.get(ref_key) for ref_key in ("references", "reference") if live_active),
+                *(full.get(ref_key) for ref_key in ("references", "reference")),
             ):
                 reference_ids.update(
                     _sourced_warning_reference_ids(raw, message_id=warning_key)
@@ -2834,6 +2839,12 @@ def _automatic_warning_assessment(
     result.provider_error = data.error
     result.provider_region_ars = data.region_ars
     result.provider_active_sources = list(data.active_sources)
+    if (getattr(data, "retired", None) and data.safety_source_key
+            and timedelta(0) <= dt_util.utcnow() - data.fetched_at < timedelta(hours=1)):
+        result.retired_cap = {
+            (f"auto:{data.safety_source_key}", ident, _cap_identity_signature(sender, sent))
+            for domain, sender, ident, sent in data.retired if domain == "meteoalarm_auto"
+        }
     if data.safety_source_key:
         result.provider_availability[data.safety_source_key] = bool(data.available)
         for domain, available in data.source_availability.items():
@@ -3188,6 +3199,7 @@ def _merge_warning_assessments(
         dict(proof) for assessed in selected_assessments
         for proof in assessed.warning_observations
     ]
+    result.retired_cap = set(automatic.retired_cap)
     result.warning_cap_identities = {}
     for assessed in selected_assessments:
         for ident, signatures in assessed.warning_cap_identities.items():

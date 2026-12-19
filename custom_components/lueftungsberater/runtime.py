@@ -1,7 +1,7 @@
 """Runtime helpers for mapping Home Assistant entities to the pure engine."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from typing import Any
 
@@ -22,7 +22,7 @@ from .air_sensors import (
     state_number,
     worst_quality,
 )
-from .airing import get_tracker
+from .airing import contact_value, get_tracker
 from .air_quality import get_air_quality_tracker
 from .co2 import get_co2_tracker
 from .const import (
@@ -77,6 +77,7 @@ class RoomSnapshot:
     values: dict[str, Any]
     weather: WeatherAssessment
     warnings: WarningAssessment
+    inputs: RoomInput | None = field(default=None, compare=False, repr=False)
 
 
 def _finite_number(value: Any) -> float | None:
@@ -310,7 +311,7 @@ def room_co2_window_values(
     window_open = (
         tracker.is_open
         if tracker is not None
-        else any(hass.states.is_state(entity_id, "on") for entity_id in windows)
+        else any(contact_value(key, hass.states.get(key)) for key in windows)
     )
     return room_co2_value(hass, entry, subentry), bool(window_open)
 
@@ -327,17 +328,8 @@ def room_window_data_status(
     tracker = get_tracker(hass, entry, subentry)
     if tracker is not None:
         return tracker.data_status
-    states = [hass.states.get(entity_id) for entity_id in windows]
-    return (
-        "current"
-        if states
-        and all(
-            state is not None
-            and state.state not in {"unknown", "unavailable", "none", ""}
-            for state in states
-        )
-        else "unavailable"
-    )
+    states = [contact_value(key, hass.states.get(key)) for key in windows]
+    return "current" if any(states) or None not in states else "unavailable"
 
 
 def _apply_local_outdoor_index_context(
@@ -579,6 +571,8 @@ def _room_values(
         "air_quality_baseline_value": None,
         "air_quality_typical": None,
         "air_quality_unusual": False,
+        "air_quality_unusually_low": False,
+        "air_quality_low_pollutants": [],
         "air_quality_trend": "unknown",
         "air_quality_history_samples": 0,
         "night_ventilation_status": "unavailable",
@@ -611,11 +605,6 @@ def room_source_entities(
     entities: set[str] = set()
     for key in (
         CONF_INDOOR_TEMP,
-    CONF_INDOOR_PM25,
-    CONF_INDOOR_PM10,
-    CONF_INDOOR_VOC,
-    CONF_INDOOR_NO2,
-    CONF_INDOOR_FORMALDEHYDE,
         CONF_INDOOR_HUMIDITY,
         CONF_CO2,
         CONF_CLIMATE,
@@ -901,6 +890,26 @@ def build_room_snapshot(
         values["air_quality_unusual"] = air_context.unusual
         values["air_quality_trend"] = air_context.trend
         values["air_quality_history_samples"] = air_context.samples
+        # Resolve the position once. A low secondary pollutant can never
+        # override the absolute class or an unusual peak in another field.
+        low = []
+        peak = False
+        for kind, value in weather.air_quality_values.items():
+            if (
+                kind == weather.air_quality_pollutant
+                and type(value) is type(weather.air_quality_value)
+                and value == weather.air_quality_value
+            ):
+                context = air_context
+            else:
+                context = air_tracker.context_scope(air_context.location_key, kind, value)
+            if context.unusually_low:
+                low.append(kind)
+            peak |= context.unusual
+        values["air_quality_low_pollutants"] = sorted(low)
+        values["air_quality_unusually_low"] = bool(
+            low and not peak and weather.air_quality_index in {"good", "very_good"}
+        )
 
     ti = values["temperature_inside"]
     hi = values["humidity_inside"]
@@ -1094,7 +1103,7 @@ def build_room_snapshot(
     # this extra flag as an entity attribute.
     values["_night_ventilation_safety_block"] = night_advice.safety_block
 
-    return RoomSnapshot(result, values, weather, warnings)
+    return RoomSnapshot(result, values, weather, warnings, room_input)
 
 
 def build_result(

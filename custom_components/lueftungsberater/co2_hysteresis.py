@@ -793,6 +793,7 @@ class Co2MinimumAiringState:
         window_open: bool,
         current_context: dict[str, Any] | None,
         safety_lock: bool,
+        observed: timedelta | None = None,
     ) -> Co2MinimumAiringDecision:
         if not window_open:
             self.reset()
@@ -813,7 +814,9 @@ class Co2MinimumAiringState:
             self.completed_for_open_window = True
             return Co2MinimumAiringDecision(aborted_for_outdoor_worsening=True)
 
-        elapsed = now - self.started_at
+        # Production passes the tracker's proven duration. The clock fallback
+        # is for standalone callers without an attached window tracker.
+        elapsed = observed if observed is not None else now - self.started_at
         remaining = CO2_MINIMUM_AIRING - elapsed
         if remaining.total_seconds() <= 0:
             self.reset(keep_completed=True)

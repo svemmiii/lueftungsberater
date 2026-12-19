@@ -419,6 +419,27 @@ def reason_text(
     n = lambda value, digits=1: _number(value, lang, digits)
     m = lambda value, unit, digits=1: _measurement(n(value, digits), unit)
 
+    if key == "hourly_reason":
+        from .reason_rotation import ORDER
+        category, variant = a.get("category"), a.get("variant")
+        if category in ORDER:
+            if variant == "changed":
+                label = {
+                    "inside_co2": "ui_history_metric_co2_in", "inside_air": "ui_metric_air_quality",
+                    "surface": "ui_history_metric_surface_humidity", "temperature": "ui_history_metric_temp_in",
+                    "humidity": "ui_history_metric_humidity_in", "dry": "ui_history_metric_humidity_in",
+                    "pm2_5": "ui_history_metric_pm25_out", "pm10": "ui_history_metric_pm10_out",
+                    "o3": "ui_history_metric_o3_out", "no2": "ui_history_metric_no2_out",
+                    "outside_air": "ui_metric_air_quality", "outside_co2": "ui_history_metric_co2_out",
+                    "outside_temperature": "ui_history_metric_temp_out",
+                    "outside_humidity": "ui_history_metric_absolute_out",
+                }[category]
+                return message(lang, label) + " · " + message(lang, "hourly_changed")
+            return message(lang, "hourly_" + category)
+        if variant in ("routine", "opportunity", "useful", "closed", "finish", "watch"):
+            return message(lang, "hourly_" + variant)
+        return message(lang, "hourly_neutral")
+
     if key == "room_perspective":
         return _room_perspective_reason(a, lang, temperature_unit)
 

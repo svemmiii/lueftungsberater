@@ -81,6 +81,7 @@ class RemoteData:
 
     available: bool
     instances: tuple[dict[str, Any], ...] = ()
+    cached: bool = False
 
 
 def _ip_is_tailscale(value: str) -> bool:
@@ -445,7 +446,10 @@ class LueftungsberaterRemoteCoordinator(DataUpdateCoordinator[RemoteData]):
                         self.entry.title,
                         err,
                     )
-                    return self.data
+                    # Keep the existing grace and measurements. An older
+                    # contact reading cannot confirm the current window state.
+                    return RemoteData(available=self.data.available,
+                                      instances=self.data.instances, cached=True)
 
             if not self._reported_unavailable:
                 _LOGGER.warning(

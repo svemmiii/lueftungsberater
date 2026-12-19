@@ -6,3 +6,16 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Downloaded or historical warning data must stay local.
+/.geotests/
+/custom_components/lueftungsberater/assets/geodata.sqlite
+**/MeteoAlarm_Geocodes*
+**/regions.sqlite*
+**/geodata/regions.csv
+**/geodata/aliases.csv
+**/geodata/feed-codes.csv
+**/geodata/cases.csv
+**/geodata_unresolved_v0122.csv
+/custom_components/lueftungsberater/assets/countries.json.gz
+/custom_components/lueftungsberater/assets/meteoalarm_regions.json.gz

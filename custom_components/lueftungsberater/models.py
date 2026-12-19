@@ -155,3 +155,5 @@ class VentilationResult:
     # or pollutant reason cannot accidentally make an independent humidity
     # session look completed.
     active_reasons: tuple[str, ...] = ()
+    # Only the existing candidate actions are eligible to explain opening.
+    helpful_needs: tuple[str, ...] = ()

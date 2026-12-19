@@ -135,11 +135,15 @@ def test_passive_is_hint_not_proof_and_suspected_is_not_confirmed():
     assert not report['proven_window_airing']
 
 
-def test_geodata_pack_counts_and_integrity():
-    db = sqlite3.connect(f"file:{ROOT / 'assets' / 'geodata.sqlite'}?mode=ro&immutable=1", uri=True)
-    assert db.execute('SELECT COUNT(*) FROM region').fetchone()[0] == 2054
-    assert db.execute('SELECT COUNT(*) FROM alias').fetchone()[0] == 758
-    assert db.execute('SELECT COUNT(*) FROM country').fetchone()[0] == 254
+def test_geodata_pack_counts_and_integrity(region_database):
+    db = sqlite3.connect(region_database.as_uri() + "?mode=ro&immutable=1", uri=True)
+    # Official paired MeteoAlarm snapshot of 2026-11-13 (previously 2054 / 758).
+    assert db.execute('SELECT COUNT(*) FROM region').fetchone()[0] == 2019
+    assert db.execute('SELECT COUNT(*) FROM alias').fetchone()[0] == 1811
+    from contextlib import closing
+    with closing(sqlite3.connect((ROOT / "assets" / "countries.sqlite").as_uri()
+                                 + "?mode=ro&immutable=1", uri=True)) as countries:
+        assert countries.execute('SELECT COUNT(*) FROM country').fetchone()[0] == 254
     samples = db.execute('SELECT geometry FROM region LIMIT 10').fetchall()
     for row in samples:
         payload = json.loads(lzma.decompress(row[0]))

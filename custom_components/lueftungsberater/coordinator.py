@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
 from typing import Any
@@ -20,6 +21,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from . import reason_rotation
+from .const import CONF_DISPLAY_MODE, DEFAULT_DISPLAY_MODE, MIN_CONFIRMED_AIRING
 from .airing import get_tracker, tracker_signal
 from .air_exchange import RoomAirPattern
 from .window_colors import ShortAiringColorGuard
@@ -182,12 +185,16 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         self._previous_mode_at: datetime | None = None
         self._co2_hysteresis = Co2HysteresisState()
         self._co2_minimum_airing = Co2MinimumAiringState()
+        self._co2_window_since: datetime | None = None
         self._humidity_session = HumiditySessionState()
         self._temperature_session = EffectivenessSessionState()
         self._particulate_session = EffectivenessSessionState()
         self._indoor_air_session = IndoorAirSessionState()
         self._air_pattern = RoomAirPattern()
         self._color_guard = ShortAiringColorGuard()
+        self._reason_memory = {}
+        self._reason_unsub = None
+        self._reason_due = None
         self._co2_hysteresis_unsub: Callable[[], None] | None = None
         self._humidity_session_unsub: Callable[[], None] | None = None
         self._effectiveness_session_unsub: Callable[[], None] | None = None
@@ -254,6 +261,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             _LOGGER.warning("Decision context cannot be restored; retaining its original Store read-only", exc_info=True)
             self._memory_store_readonly = True
             stored = {}
+        self._reason_memory = reason_rotation.restore(stored["reason_rotation"]) if "reason_rotation" in stored else {}
         mode = stored.get("mode")
         need = stored.get("decision_need")
         if not isinstance(need, str) or not need:
@@ -355,6 +363,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             started_at = clamp_not_future(
                 now_utc, _parse_dt(minimum_memory.get("started_at"))
             )
+            self._co2_window_since = _parse_dt(stored.get("co2_window_since")) or started_at
             baseline_context = minimum_memory.get("baseline_context")
             if timestamp_is_fresh(now_utc, stamp, DECISION_MEMORY_TTL):
                 self._co2_minimum_airing.restore(
@@ -434,6 +443,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             "updated_at": self._previous_mode_at.isoformat() if self._previous_mode_at else None,
             "co2_hysteresis": self._co2_hysteresis.as_dict(),
             "co2_minimum_airing": self._co2_minimum_airing.as_dict(),
+            "co2_window_since": self._co2_window_since.isoformat() if self._co2_window_since else None,
             "humidity_session": self._humidity_session.as_dict(),
             "temperature_session": self._temperature_session.as_dict(),
             "particulate_session": self._particulate_session.as_dict(),
@@ -441,6 +451,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             "air_pattern": self._air_pattern.as_dict(),
             "short_airing_color_guard": self._color_guard.as_dict(),
             "night": self._night_memory_payload(),
+            "reason_rotation": reason_rotation.serialize(self._reason_memory),
         }
 
     def _queue_memory_save(self) -> None:
@@ -797,6 +808,31 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             if self._air_pattern.invalidate_for_open_window():
                 self._queue_memory_save()
 
+        tracker = get_tracker(self.hass, self.entry, self.subentry)
+        observed = None
+        if tracker is not None and window_open:
+            # Unknown grace is display continuity, never additional airing time.
+            observed = timedelta(minutes=tracker.current_open_minutes or 0)
+            if tracker.current_airing_qualified:
+                observed = max(observed, MIN_CONFIRMED_AIRING)
+            previous_start = self._co2_window_since
+            if (previous_start is None and self._co2_minimum_airing.completed_for_open_window
+                    and not tracker.current_airing_qualified):
+                # Old decision stores could persist a completion without any
+                # session key. Do not assign it to a new unqualified opening.
+                self._co2_minimum_airing.reset()
+                self._co2_hysteresis.end_airing_session(keep_completed=False)
+            if previous_start is not None and tracker.open_since != previous_start:
+                if tracker.resumed_from == previous_start:
+                    if self._co2_minimum_airing.started_at is not None:
+                        self._co2_minimum_airing.started_at = tracker.open_since
+                else:
+                    self._co2_minimum_airing.reset()
+                    self._co2_hysteresis.end_airing_session(keep_completed=False)
+            self._co2_window_since = tracker.open_since
+        elif not window_open:
+            self._co2_window_since = None
+
         co2_before = self._co2_hysteresis.as_dict()
         co2_hysteresis = self._co2_hysteresis.evaluate(
             now=now_utc,
@@ -808,7 +844,9 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
 
         # Only a remembered, still-current night plan can use the 3 K
         # continuation threshold. A fresh plan always needs the original 4 K.
-        night_interval = self._night_interval(dt_util.now())
+        night_interval = (
+            self._night_interval(dt_util.now()) if self._night_memory is not None else None
+        )
         night_thermal_active = bool(
             night_interval is not None
             and self._night_memory is not None
@@ -832,10 +870,9 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             now=now_utc, passive_hint=passive_hint, co2_fresh=co2_fresh
         )
 
-        # The same calculation was previously performed several times per
-        # refresh even when *all* input/session flags were unchanged. Keep a
-        # per-refresh cache, keyed by every mutable decision-session state.
-        # No cache survives a coordinator refresh or a state transition.
+        # Inputs external to the sessions stay fixed during this synchronous
+        # refresh. Only the exact arguments passed to the engine distinguish
+        # evaluations here. Never reuse a snapshot across refreshes.
         snapshot_cache: dict[tuple[Any, ...], RoomSnapshot] = {}
 
         def _snapshot_for_co2_state(
@@ -844,28 +881,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             minimum_cautious: bool = False,
             humidity_optional_opportunity: bool = False,
         ) -> RoomSnapshot:
-            key = (
-                minimum_active, minimum_cautious, humidity_optional_opportunity,
-                routine_suppressed,
-                repr(self._co2_hysteresis.as_dict()),
-                repr(self._humidity_session.as_dict()),
-                repr(self._temperature_session.as_dict()),
-                repr(self._particulate_session.as_dict()),
-                repr(self._indoor_air_session.as_dict()),
-            )
-            if key in snapshot_cache:
-                room_snapshot = snapshot_cache[key]
-                room_snapshot.values["air_exchange_observation"] = self._air_pattern.summary(
-                    now=now_utc, contact_open=window_open and bool(room_snapshot.values.get("has_window_contacts")),
-                    passive_hint=passive_hint, co2_fresh=co2_fresh,
-                )
-                return room_snapshot
-            room_snapshot = build_room_snapshot(
-                self.hass,
-                self.entry,
-                self.subentry,
-                previous_mode=previous_mode,
-                previous_need=previous_need,
+            flags = dict(
                 co2_pending_hold=co2_hysteresis.pending_hold,
                 co2_airing_active=co2_hysteresis.airing_active,
                 co2_session_strong_origin=(
@@ -895,13 +911,21 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
                 co2_minutes_to_2000=co2_hysteresis.minutes_to_2000,
                 night_temperature_already_active=night_thermal_active,
                 routine_suppressed=routine_suppressed,
+            )
+            # Fixed keyword order, all values are scalar. Persistence keeps
+            # the full session state, including history, separately.
+            key = tuple(flags.values())
+            if key in snapshot_cache:
+                return snapshot_cache[key]
+            room_snapshot = build_room_snapshot(
+                self.hass,
+                self.entry,
+                self.subentry,
+                previous_mode=previous_mode,
+                previous_need=previous_need,
                 weather=weather,
                 warnings=warnings,
-            )
-            room_snapshot.values["air_exchange_observation"] = self._air_pattern.summary(
-                now=now_utc,
-                contact_open=window_open and bool(room_snapshot.values.get("has_window_contacts")),
-                passive_hint=passive_hint, co2_fresh=co2_fresh,
+                **flags,
             )
             room_snapshot.values["routine_suppressed_by_good_air"] = routine_suppressed
             snapshot_cache[key] = room_snapshot
@@ -934,15 +958,19 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         self._schedule_air_observation_check(
             self._air_pattern.next_observation_check(now=now_utc)
         )
-        new_suppressed = self._air_pattern.stable_good(
-            now=now_utc, passive_hint=passive_hint, co2_fresh=co2_fresh
-        )
-        if new_suppressed != routine_suppressed:
-            routine_suppressed = new_suppressed
-            base_snapshot = _snapshot_for_co2_state()
+        # observe() changes the measurement series only on a fresh sample.
+        # The initial check above always runs, including time-only expiries.
+        if fresh_sample:
+            new_suppressed = self._air_pattern.stable_good(
+                now=now_utc, passive_hint=passive_hint, co2_fresh=co2_fresh
+            )
+            if new_suppressed != routine_suppressed:
+                routine_suppressed = new_suppressed
+                base_snapshot = _snapshot_for_co2_state()
 
         minimum_before = self._co2_minimum_airing.as_dict()
         minimum = self._co2_minimum_airing.evaluate(
+            observed=observed,
             now=now_utc,
             window_open=window_open,
             current_context=(
@@ -988,6 +1016,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             )
             base_snapshot = _snapshot_for_co2_state()
             minimum = self._co2_minimum_airing.evaluate(
+                observed=observed,
                 now=now_utc,
                 window_open=window_open,
                 current_context=(
@@ -1024,6 +1053,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         humidity_before = self._humidity_session.as_dict()
         result = snapshot.result
         humidity_decision = None
+        humidity_changed = False
         if (
             result is not None
             and result.indoor_absolute_humidity is not None
@@ -1066,7 +1096,8 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             self._schedule_humidity_session_check(
                 humidity_decision.next_check_seconds
             )
-            if self._humidity_session.as_dict() != humidity_before or humidity_decision.optional_opportunity:
+            humidity_changed = self._humidity_session.as_dict() != humidity_before
+            if humidity_changed or humidity_decision.optional_opportunity:
                 snapshot = _snapshot_for_co2_state(
                     minimum_active=minimum.active,
                     minimum_cautious=minimum.cautious,
@@ -1075,14 +1106,13 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         else:
             self._schedule_humidity_session_check(None)
 
-        humidity_changed = self._humidity_session.as_dict() != humidity_before
-
         # Temperature and particulate matter get the same practical
         # "still worth airing?" treatment as humidity, but with reason-specific
         # metrics. A stalled reason is retired for this attempt; unrelated
         # reasons remain untouched.
         temperature_before = self._temperature_session.as_dict()
         particulate_before = self._particulate_session.as_dict()
+        temperature_changed = particulate_changed = False
         effectiveness_checks: list[float] = []
         if snapshot.result is not None:
             active_reasons = set(snapshot.result.active_reasons)
@@ -1155,10 +1185,9 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             if particle_decision.next_check_seconds:
                 effectiveness_checks.append(particle_decision.next_check_seconds)
 
-            if (
-                self._temperature_session.as_dict() != temperature_before
-                or self._particulate_session.as_dict() != particulate_before
-            ):
+            temperature_changed = self._temperature_session.as_dict() != temperature_before
+            particulate_changed = self._particulate_session.as_dict() != particulate_before
+            if temperature_changed or particulate_changed:
                 snapshot = _snapshot_for_co2_state(
                     minimum_active=minimum.active,
                     minimum_cautious=minimum.cautious,
@@ -1171,14 +1200,13 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         self._schedule_effectiveness_session_check(
             min(effectiveness_checks) if effectiveness_checks else None
         )
-        temperature_changed = self._temperature_session.as_dict() != temperature_before
-        particulate_changed = self._particulate_session.as_dict() != particulate_before
 
         # Measured indoor pollutants own a short aftercare state. It only keeps
         # a lingering moderate value from reopening the same task immediately;
         # poor/very-poor or a renewed rising/unusual trend always re-arms.
-        indoor_air_before = self._indoor_air_session.as_dict()
+        indoor_air_changed = False
         if snapshot.result is not None:
+            indoor_air_before = self._indoor_air_session.as_dict()
             indoor_air_decision = self._indoor_air_session.evaluate(
                 now=now_utc,
                 window_open=bool(snapshot.values.get("window_open")),
@@ -1190,7 +1218,8 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             self._schedule_indoor_air_session_check(
                 indoor_air_decision.next_check_seconds
             )
-            if self._indoor_air_session.as_dict() != indoor_air_before:
+            indoor_air_changed = self._indoor_air_session.as_dict() != indoor_air_before
+            if indoor_air_changed:
                 snapshot = _snapshot_for_co2_state(
                     minimum_active=minimum.active,
                     minimum_cautious=minimum.cautious,
@@ -1203,7 +1232,6 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         else:
             self._schedule_indoor_air_session_check(None)
 
-        indoor_air_changed = self._indoor_air_session.as_dict() != indoor_air_before
         if (
             hysteresis_changed
             or minimum_changed
@@ -1248,8 +1276,8 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         snapshot.values["air_exchange_observation"] = self._air_pattern.summary(
             now=now_utc, contact_open=now_open and bool(snapshot.values.get("has_window_contacts")),
             passive_hint=passive_hint, co2_fresh=co2_fresh,
+            stable_good_air=routine_suppressed,
         )
-        tracker = get_tracker(self.hass, self.entry, self.subentry)
         if tracker is not None and tracker.is_open and snapshot.result is not None:
             tracker.update_success(
                 not snapshot.result.safety_lock
@@ -1260,7 +1288,47 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
                 and (not self._co2_hysteresis.session_active or co2_hysteresis.finish_ready)
                 and self._color_guard.baseline is None
             )
+        self._present(snapshot, now_utc)
         return snapshot
+
+    def _present(self, snapshot, now):
+        view = self.entry.data.get(CONF_DISPLAY_MODE, DEFAULT_DISPLAY_MODE)
+        # Selection equality describes the queue. An immutable replacement
+        # can retain that queue while correcting only the displayed text.
+        previous = self._reason_memory.get(view)
+        count = len(self._reason_memory)
+        _, due = reason_rotation.present_with_deadline(
+            snapshot, view, self._reason_memory, now.timestamp()
+        )
+        if previous is not self._reason_memory.get(view) or len(self._reason_memory) != count:
+            self._queue_memory_save()
+        # A quiet room may produce no sensor events for hours. Only arm a
+        # one-shot display deadline if there is actually something to change.
+        if due == self._reason_due:
+            return
+        self._cancel_reason_deadline()
+        if due is not None and self._started:
+            self._reason_due = due
+            self._reason_unsub = async_call_later(
+                self.hass, max(0, due - now.timestamp()), self._reason_elapsed
+            )
+
+    def _cancel_reason_deadline(self):
+        if getattr(self, "_reason_unsub", None):
+            self._reason_unsub()
+        self._reason_unsub = self._reason_due = None
+
+    @callback
+    def _reason_elapsed(self, _now):
+        self._reason_unsub = self._reason_due = None
+        if not self._started or self.data is None:
+            return
+        # Reuse the last complete local assessment without running the engine,
+        # provider jobs, session trackers or notification handlers again.
+        snapshot = replace(self.data, values=dict(self.data.values))
+        self._present(snapshot, dt_util.utcnow())
+        if snapshot.values != self.data.values:
+            self.async_set_updated_data(snapshot)
 
     async def _async_update_data(self) -> RoomSnapshot:
         snapshot = self._build_snapshot()
@@ -1303,6 +1371,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
             await self.async_config_entry_first_refresh()
         except Exception:
             self._started = False
+            self._cancel_reason_deadline()
             while self._unsubs:
                 self._unsubs.pop()()
             raise
@@ -1430,6 +1499,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
         # Flip the lifecycle flag before yielding so any already-queued event
         # callback becomes a no-op while shutdown drains outstanding jobs.
         self._started = False
+        self._cancel_reason_deadline()
         if self._source_state_unsub is not None:
             self._source_state_unsub()
             self._source_state_unsub = None

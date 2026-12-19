@@ -39,6 +39,8 @@ You do not need a large collection of sensors: **indoor temperature and humidity
 
 In the **room air view**, unsuccessful airing intended to reduce humidity can result in **green with a recommendation to close the windows**, even if indoor humidity is still elevated. This does not mean the humidity issue has been resolved. In the **ventilation conditions view**, green instead means outdoor conditions are favourable for airing. See [ongoing airing and window contacts](docs/FUNKTIONEN.md#laufende-lüftung-und-fensterkontakte) for details (German).
 
+You can select a motorised skylight as a **window contact** in the room settings. You can combine manually selected `cover` entities with binary contacts. The assistant reads their state and position when available. It never operates windows or blinds.
+
 ## Get started in a few steps
 
 Lüftungsassistent is listed in the official HACS community catalog. You do not need to add the repository manually.
@@ -70,6 +72,10 @@ Yellow indicates a notice or an opportunity to air in the room air view, and lim
 
 Both views use the same decision logic. The room card also explains **why** it makes a recommendation. A genuine safety lock is displayed separately in white with a **🔒** and takes precedence over normal ventilation recommendations.
 
+When several important reasons support the current recommendation, the room card cycles through up to three of them, one per hour. If a reading returns to normal or becomes unavailable, the card can switch once to a message about the earlier reading. That message stays in place for the rest of the hour even if the reading fluctuates. Measurements, data issues, changes to the recommended action, warnings and all-clear messages still appear immediately. Location-based learning also detects unusually low outdoor pollution. This alone never triggers a request to air the room.
+
+For your own automations, enable the optional **Ventilation recommended** binary sensor for a local room under **Settings → Devices & services → Entities**. It is disabled by default. It turns on when the recommendation is to open a window or continue airing. A safety lock forces it off. It is unavailable when the room cannot be assessed reliably. **The sensor provides advice only. It cannot replace a complete safety system for motorised windows.**
+
 [**More about the decision logic →**](docs/FUNKTIONEN.md) (German)
 
 ## Official warnings and window safety
@@ -97,7 +103,7 @@ Automatic official sources depend on the country. In Germany, they include NINA;
 </p>
 <p align="center"><em>Overview of multiple locations and rooms</em></p>
 
-- **Room card:** Shows the recommendation and status in compact mode. Expand reasons, readings and details as needed. Night ventilation notices and active safety locks remain visible. Background opacity can optionally be set to 0–100% in the visual editor; without an override, your theme is retained.
+- **Room card:** Shows the recommendation and status in compact mode. The window icon on the right shows the contact state and toggles details. A yellow question mark indicates uncertainty. A neutral question mark means no contact is configured. Night ventilation notices and active safety locks remain visible. Background opacity can optionally be set to 0–100% in the visual editor; without an override, your theme is retained.
 - **Overview:** Summarises multiple rooms; the detail card opens when selected.
 - **History card:** Displays available historical readings. Additional history can optionally be recorded from the moment it is enabled – earlier values are not invented retrospectively.
 
@@ -106,6 +112,8 @@ Automatic official sources depend on the country. In Germany, they include NINA;
 Select a point directly on the graph using your mouse or finger. The arrow below the graph remembers whether you want individual readings to be visible during normal use. Selecting the right edge or leaving the card untouched for five minutes returns it to the live view.
 
 ## Languages, data and privacy
+
+The country map and 402 [DWD district warning areas](custom_components/lueftungsberater/assets/SOURCES.md) are bundled. NINA can resolve these German subregions on first use. Only when MeteoAlarm is first used, Home Assistant retrieves two [verified files](custom_components/lueftungsberater/assets/SOURCES.md) totalling about 31.5 MB in the background. These requests carry no location coordinates. A NINA-only installation or a remote-only receiver needs no such download. Previously configured settings remain intact. Moving or restarting does not cause a fresh transfer of an already valid edition.
 
 The interface and the integration's own recommendations are available in **German, English and Turkish**. Original official warning texts are not automatically translated. The assessment of structured warning fields is independent of the interface language; free-text recognition still depends on supported language modules and wording.
 
@@ -129,8 +137,9 @@ The detailed guides are currently in German.
 | [Tailscale Remote](docs/REMOTE.md) | Setup, permissions, privacy and troubleshooting |
 | [Frequently asked questions](docs/FEHLERBEHEBUNG.md) | Common problems and reporting guidance |
 | [Translations](docs/UEBERSETZEN.md) | Language files, profile language and notifications |
+| [Development report v0.12.3 Alpha](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) | Reasons, window contacts, binary sensor, geographic data, timings and limitations |
 | [Development report v0.12.2](docs/ENTWICKLUNGSBERICHT-v0.12.2.md) | Changes, data source research, tests, measurements and file list |
-| [Changelog](CHANGELOG.md) | Changes by version, including v0.12.2 |
+| [Changelog](CHANGELOG.md) | Changes by version, including v0.12.3 |
 
 ## Report issues and contribute
 
