@@ -1,10 +1,4 @@
-"""Exact on-demand geographic resolution, without materializing the world in RAM.
-
-Both SQLite lookups are read-only; individual geometries retain the
-original source coordinates and are decoded only when selected. Calls remain
-executor-only, as before. Missing EMMA codes stay unknown rather than being
-silently assigned to a whole country.
-"""
+"""Resolve geographic boundaries on demand with a bounded cache."""
 from __future__ import annotations
 
 from contextlib import closing

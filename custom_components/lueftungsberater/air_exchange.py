@@ -1,8 +1,4 @@
-"""Bounded, observational room-air patterns (no extra polling or ML model).
-
-Only a configured contact proves a window was opened. Sensor changes can
-indicate improved air or *suspected* exchange, never confirmed window airing.
-"""
+"""Estimate air exchange from existing indoor measurements."""
 from __future__ import annotations
 
 from collections import deque

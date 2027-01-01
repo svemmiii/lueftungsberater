@@ -1,10 +1,4 @@
-"""Home-Assistant-independent ventilation decision engine.
-
-The engine returns semantic keys plus raw values instead of pre-rendered
-language. Decisions deliberately use a hierarchy of evidence instead of a
-single additive score: safety/health constraints first, then all active indoor
-ventilation needs against the same outdoor conditions, then a combined action.
-"""
+"""Evaluate ventilation needs and window actions without Home Assistant."""
 from __future__ import annotations
 
 import math
@@ -215,14 +209,7 @@ def _co2_session_target_for_decision(
     indoor_humidity: float,
     caution_kind: str | None,
 ) -> float | None:
-    """Choose the CO₂ finish target from the situation that caused the advice.
-
-    This is deliberately not based only on the current ppm. If outdoor
-    conditions are good enough that the advisor would already have recommended
-    airing around 1000 ppm, a user who waited until 1500 ppm still gets the
-    normal 850 ppm target. If the outdoor trade-off only made airing worthwhile
-    from a higher decision band, the target moves up with that band.
-    """
+    """Choose the finish target using the initial reason for airing."""
     if need not in {"co2_elevated", "co2_high", "co2_critical"}:
         return None
     if mode not in {
@@ -451,14 +438,7 @@ def _short_term_weather_args(data: RoomInput) -> dict[str, object]:
 
 
 def _temperature_moves_toward_target(ti: float, ta: float, target: float) -> bool:
-    """Return whether airing initially moves room temperature toward target.
-
-    Cooling may use substantially colder outdoor air because the user can stop
-    once the target is reached. For warming, however, very hot outdoor air can
-    overshoot a small heating need immediately. Use the same +4 K ceiling that
-    governs an already running warming session so start and continuation cannot
-    contradict each other with unchanged sensor values.
-    """
+    """Check whether airing initially moves room temperature toward its target."""
     if ti > target:
         return ta <= ti - 0.7
     if ti < target:
@@ -506,6 +486,13 @@ def _previous_mold_context(previous_mode: str, previous_need: str) -> bool:
     } or (
         previous_mode == "weiter_lueften"
         and previous_need in {"mold", "mold_persistent"}
+    )
+
+
+def surface_mold_risk(surface_rh: float | None, previous_mode: str, previous_need: str) -> bool:
+    return surface_rh is not None and (
+        surface_rh >= 80.0
+        or (_previous_mold_context(previous_mode, previous_need) and surface_rh >= 78.0)
     )
 
 
@@ -559,6 +546,24 @@ def temperature_need_applicable(
     return bool(temperature_start or temperature_continue)
 
 
+def high_co2_demand(ppm: float, was_high: bool) -> bool:
+    """Switch on at 1400 ppm. Release below 1350, with no delay."""
+    return ppm >= (1350 if was_high else 1400)
+
+
+def indoor_air_need(quality: str, kind: str | None, *, paused: bool, disarmed: bool) -> tuple[str, int] | None:
+    """Use the same criteria for the displayed pollutant and each session trigger."""
+    if quality == "very_poor":
+        return "indoor_air_urgent", 3
+    if paused and kind in {"pm2_5", "pm10"}:
+        return None
+    if quality == "poor":
+        return "indoor_air_urgent", 2
+    if quality == "moderate" and not disarmed:
+        return "indoor_air", 1
+    return None
+
+
 def _active_needs(
     *,
     co2: float | None,
@@ -588,6 +593,7 @@ def _active_needs(
     indoor_air_quality_pollutant: str | None = None,
     indoor_air_disarmed: bool = False,
     co2_high_load: bool = False,
+    co2_high_band: bool | None = None,
     co2_minutes_to_2000: float | None = None,
     consider_co2: bool = True,
 ) -> list[tuple[str, int]]:
@@ -617,7 +623,9 @@ def _active_needs(
             # Keep the room perspective visibly aware while the native action
             # card stays calm until ~1800 ppm or a rapid trend predicts 2000.
             needs.append(("co2_high_load_observe", 1))
-    elif co2_allowed and co2 is not None and co2 >= 1400:
+    elif co2_allowed and co2 is not None and high_co2_demand(
+        co2, previous_need in {"co2_high", "co2_critical"} if co2_high_band is None else co2_high_band
+    ):
         needs.append(("co2_high", 2))
     elif co2_allowed and co2 is not None and (
         co2 >= CO2_GOOD_UPPER_PPM
@@ -626,22 +634,12 @@ def _active_needs(
     ):
         needs.append(("co2_elevated", 1))
 
-    particulate_effectiveness_exhausted = bool(
-        particulate_session_exhausted
-        and indoor_air_quality_pollutant in {"pm2_5", "pm10"}
+    air_need = indoor_air_need(
+        indoor_air_quality, indoor_air_quality_pollutant,
+        paused=particulate_session_exhausted, disarmed=indoor_air_disarmed,
     )
-    if indoor_air_quality == "very_poor":
-        # Very poor indoor air remains a health-level reason even when a
-        # previous PM open-window attempt made little measurable progress.
-        needs.append(("indoor_air_urgent", 3))
-    elif indoor_air_quality == "poor" and not particulate_effectiveness_exhausted:
-        needs.append(("indoor_air_urgent", 2))
-    elif (
-        indoor_air_quality == "moderate"
-        and not indoor_air_disarmed
-        and not particulate_effectiveness_exhausted
-    ):
-        needs.append(("indoor_air", 1))
+    if air_need:
+        needs.append(air_need)
 
     if ti >= 30 and ta <= ti - 1:
         needs.append(("heat", 3))
@@ -651,11 +649,7 @@ def _active_needs(
     elif mold_risk:
         needs.append(("mold", 2))
 
-    # Humidity has its own session/re-arm memory. An already treated plateau or
-    # a recovering short peak must not keep reopening the same comfort task.
-    # Truly extreme humidity (>=75 %) remains actionable even while the ordinary
-    # comfort reason is disarmed; mould/surface risk is already an independent
-    # higher-priority reason above.
+    # Use humidity session history to distinguish renewed demand from an already treated plateau.
     humidity_suppressed = humidity_disarmed or humidity_peak_recovery
     if hi >= 75:
         needs.append(("humidity_urgent", 3))
@@ -827,13 +821,8 @@ def _non_co2_mode_for_need(
         if diff > AH_NEUTRAL or continuation:
             mode = "feuchte_lueften"
             if air_quality_mode is not None:
-                # Moderate AQ is only a mild outside disadvantage. If outdoor
-                # air is actually dry enough to improve an active humidity need,
-                # that mild AQ band must not turn a newly-active moisture reason
-                # into a weaker recommendation than an already-green CO2 reason
-                # at the 60 % threshold. Poor/very-poor AQ still keeps its real
-                # class/severity and participates in the closing side of the
-                # merger.
+                # Dry outdoor air can still help at moderate AQ. Keep poor and very poor
+                # AQ in the closing decision at their actual severity.
                 if (
                     data.air_quality == "moderate"
                     and data.nina_status != "caution"
@@ -999,15 +988,7 @@ def _co2_outdoor_limited(data: RoomInput) -> bool:
 
 
 def _room_display_urgency(need: str, data: RoomInput) -> int:
-    """Return display urgency for the inverted room-air perspective.
-
-    This does *not* decide whether to ventilate. The actual engine decision has
-    already considered all indoor and outdoor inputs. This level only translates
-    that decision into the optional "green = fine / red = air now" view.
-    Slight deviations therefore stay deliberately calm when the outdoor side is
-    clearly unsuitable, while stronger indoor needs can progressively overcome
-    that visual calm.
-    """
+    """Rank urgency in the room-air view."""
     co2 = data.co2
     if need == "co2_critical":
         return 3
@@ -1047,16 +1028,7 @@ def _room_display_urgency(need: str, data: RoomInput) -> int:
 
 
 def _room_status_color(urgency: int, ventilation_color: str, need: str) -> str:
-    """Translate the final ventilation judgement into the room-air colour view.
-
-    The two traffic-light modes are perspectives on one shared engine decision,
-    not two independent decision engines. Mild indoor deviations deliberately
-    remain green: this view is an action indicator, not a school grade for every
-    sensor. Yellow means "watch it", orange means airing is meaningfully useful,
-    and red is reserved for a truly urgent need under usable outside conditions.
-    Hard official protection instructions are rendered separately as ``locked``
-    by the UI.
-    """
+    """Map the final action to the room-air colour scale."""
     urgency = max(0, min(3, int(urgency)))
 
     # The 24-hour fallback exists specifically to become noticeable when no
@@ -1090,15 +1062,7 @@ def _room_status_color(urgency: int, ventilation_color: str, need: str) -> str:
 def _soft_weather_room_cap(
     active_needs: list[tuple[str, int]], data: RoomInput
 ) -> str | None:
-    """Return the room-air display cap during severe-but-unlocked weather.
-
-    The room-air colours are action semantics: green means there is nothing
-    sensible to do *now*, not that every sensor is ideal. Severe weather should
-    therefore postpone ordinary indoor reasons without making the room card look
-    like an invitation to open a window. Truly critical indoor conditions are
-    different: without an actual hard lock they may overrule soft weather and
-    form a real trade-off. ``None`` means do not cap the normal room colour.
-    """
+    """Limit the room-air signal during severe weather without a hard lock."""
     needs = {need for need, _urgency in active_needs}
 
     critical = bool(
@@ -1148,18 +1112,7 @@ def _room_recommendation_key(
     window_open: bool,
     native_recommendation: str | None = None,
 ) -> str:
-    """Return the action wording for the room-air perspective.
-
-    The room-air card is deliberately a separate perspective from the native
-    ventilation card. A pure window-contact change may alter the verb on the
-    native card (open vs. keep open), but it must not manufacture additional
-    pressure on the room-air card. Green therefore always stays a no-action
-    state, even if the native ventilation perspective currently says keep open.
-
-    Explicit native closing/finished actions still take precedence because they
-    are also no-action/finish states. Stronger remembered session states are
-    handled later by their dedicated overrides.
-    """
+    """Select a room action independently of the outdoor suitability label."""
     if window_open:
         if native_recommendation in {"close_now", "better_close", "can_close"}:
             return native_recommendation
@@ -1183,6 +1136,14 @@ def _temperature_drawback(ti: float, ta: float, target: float) -> float:
     return abs(ta - ti)
 
 
+def _temperature_band(drawback: float) -> int:
+    if drawback >= 15:
+        return 3
+    if drawback >= 5:
+        return 2
+    return int(drawback >= 3)
+
+
 def co2_outdoor_context(data: RoomInput) -> dict[str, int | bool]:
     """Return coarse outdoor-disadvantage bands for a running CO₂ airing.
 
@@ -1198,13 +1159,7 @@ def co2_outdoor_context(data: RoomInput) -> dict[str, int | bool]:
         data.indoor_temp, data.outdoor_temp, data.target_temp
     )
 
-    temperature = 0
-    if temp_drawback >= 15.0:
-        temperature = 3
-    elif temp_drawback >= 5.0:
-        temperature = 2
-    elif temp_drawback >= 3.0:
-        temperature = 1
+    temperature = _temperature_band(temp_drawback)
 
     humidity = 0
     if diff <= -3.0:
@@ -1533,13 +1488,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
     previous_need = data.previous_need or ""
 
     surface_rh = surface_relative_humidity(ti, hi, data.surface_temp)
-    mold_risk = surface_rh is not None and (
-        surface_rh >= 80.0
-        or (
-            _previous_mold_context(previous_mode, previous_need)
-            and surface_rh >= 78.0
-        )
-    )
+    mold_risk = surface_mold_risk(surface_rh, previous_mode, previous_need)
     mold_persistent = bool(data.mold_persistent and mold_risk)
 
     active_needs = _active_needs(
@@ -1569,6 +1518,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         indoor_air_quality=data.indoor_air_quality,
         indoor_air_quality_pollutant=data.indoor_air_quality_pollutant,
         indoor_air_disarmed=data.indoor_air_disarmed,
+        co2_high_band=data.co2_high_band,
         co2_high_load=data.co2_high_load,
         co2_minutes_to_2000=data.co2_minutes_to_2000,
     )
@@ -1577,11 +1527,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
     # the end, while ``decision_need`` remembers what drove the recommendation.
     need, urgency = active_needs[0] if active_needs else ("none", 0)
 
-    # A true protection instruction is outside the normal four-colour scale.
-    # The result still carries red for backwards compatibility, while
-    # safety_lock lets the UI render a separate lock state in either display
-    # mode. Poor measured air quality is a strong disadvantage, not by itself a
-    # hard lock instruction.
+    # Handle mandatory closure before comparing ordinary ventilation choices.
     hard_mode: str | None = None
     if data.nina_status == "danger":
         hard_mode = "nina_aussenluftgefahr"
@@ -1708,11 +1654,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         strong_harmful = grouped["strong_harmful"]
         neutral = grouped["neutral"]
 
-        # Resolve *all* candidates through the same two-sided merge. The best
-        # opening signal is chosen from beneficial + genuine trade-offs, while
-        # the best closing signal is chosen from ordinary + strong measured
-        # disadvantages. Merely adding a third category can therefore never
-        # switch the engine to a different selection algorithm.
+        # Compare the strongest opening benefit with the strongest reason to close.
         opening_candidates = beneficial + tradeoffs
         closing_candidates = harmful + strong_harmful
 
@@ -1740,11 +1682,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
             and opening_conflict[3] in {"rain", "weather_forecast"}
             and beneficial
         ):
-            # A longer ideal airing may overlap approaching rain/forecast while
-            # a shorter independent green reason still fits safely beforehand.
-            # Do not let that duration-only caution make the overall advice less
-            # opening-friendly when the green peer has equal or higher health
-            # protection. Higher-protection reasons such as mold remain cautious.
+            # A shorter airing may finish before forecast rain reaches the location.
             best_green = max(
                 beneficial,
                 key=lambda item: (
@@ -1776,22 +1714,12 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
                 opening_conflict[3] or "combined",
             )
 
-        # Two closing representatives are useful for different purposes:
-        # ``closing_conflict`` supplies the urgency/protection that competes with
-        # opening, while ``closing_display`` preserves the strongest visible
-        # protection class (red strong_harmful > orange harmful). Thus a severe
-        # measured AQ warning cannot be relabelled orange merely because another
-        # indoor reason has higher urgency.
+        # Compare urgency for the action and retain the strongest protection colour for display.
         def _closing_effective_urgency(
             item: tuple[str, int, str, str | None],
         ) -> int:
-            # When CO2 says "wait" solely because measured outdoor CO2 is
-            # higher, the *closing* disadvantage is the outside delta, not the
-            # indoor CO2 band that happened to activate the need. Do not let the
-            # 1000/1400 ppm indoor thresholds artificially strengthen the same
-            # unchanged outdoor disadvantage. This keeps CO2 monotonic while the
-            # normal conflict resolver can still compare a real opening trade-off
-            # against that disadvantage.
+            # Only the outdoor CO₂ deficit determines the closing penalty. Crossing an
+            # indoor threshold must not increase an unchanged outdoor penalty.
             if (
                 item[0].startswith("co2_")
                 and item[2] == "co2_warten"
@@ -1857,12 +1785,8 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
                     <= opening_conflict[1]
                 )
             ):
-                # CO2 monotonicity: crossing into a higher CO2 band must not
-                # erase an already independent useful reason to air merely
-                # because the CO2 branch itself dislikes an outdoor drawback.
-                # A yellow opening trade-off only receives that protection at
-                # equal/lower CO2 closing urgency. A more urgent CO2 wait-state
-                # still competes through the normal priority rules.
+                # Keep an independent opening benefit when CO₂ rises, subject to the
+                # usual priority of any more urgent reason to wait.
                 selected = opening
             elif _closing_effective_urgency(closing_conflict) > opening_conflict[1]:
                 selected = _select_closing()
@@ -1938,16 +1862,8 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
 
         decision_need, _, mode, caution_kind = selected
 
-        # The 24-hour routine remains a fallback and therefore never re-enters
-        # the normal multi-need candidate set. Its already-established positive
-        # airing value must nevertheless not disappear merely because CO2
-        # becomes an explicit need. Evaluate the *same* weather-aware routine
-        # opportunity as a monotonic baseline, but only when CO2 is the sole
-        # concrete indoor reason. This prevents 999->1000 as well as later
-        # 1050->1100/1399->1400 discontinuities without letting routine override
-        # humidity, mold or temperature conflicts. Orange/red CO2 judgements are
-        # never promoted; only genuine yellow opening trade-offs may inherit the
-        # independently safe green airing opportunity.
+        # Use the weather-adjusted routine as a floor only for an isolated CO₂ need.
+        # It cannot override other indoor conflicts or orange and red decisions.
         if (
             hours >= 24.0
             and not data.routine_suppressed
@@ -2122,22 +2038,9 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
                     co2_session_target = max(co2_session_target, high_load_floor)
                 co2_session_need = co2_candidate_need
 
-    # An explicit CO₂ session remembers its finish target and hysteresis, but it
-    # must not force the current recommendation back to green. Rain, forecast,
-    # temperature/humidity drawbacks, measured air quality and other live
-    # outdoor conditions have already been evaluated above. Only when the fresh
-    # decision is still green may the session rewrite that green mode to
-    # ``weiter_lueften`` (or the near-target/finished state). This keeps the
-    # fixed CO₂ goal without masking a newly/currently worse opening situation.
-    # A running CO₂ session is an overlay on the normal room decision, not a
-    # replacement for every other indoor need. Reaching the CO₂ target may
-    # remove the CO₂ reason, but it must never weaken an independent useful
-    # temperature/humidity/mould/routine reason that still says to keep airing.
-    # Keep the concrete beneficial reasons instead of collapsing them into one
-    # anonymous boolean. Most indoor reasons may keep an already-open window
-    # useful as long as their measurements still justify it. The 24-hour
-    # fallback is deliberately different: it owns a five-real-open-minute
-    # session rule below and must not become an unlimited keep-open reason.
+    # Apply the saved CO₂ target only while outdoor conditions still allow airing.
+    # Independent indoor needs survive completion of the CO₂ session.
+    # The 24-hour routine ends after five confirmed open minutes.
     independent_beneficial_needs: set[str] = set()
     for independent_need, independent_urgency in active_needs:
         if independent_need.startswith("co2_"):
@@ -2198,12 +2101,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         finish_target = data.co2_finish_target or 850.0
         near_target = data.co2_near_target or (finish_target + 50.0)
         if co2 is None:
-            # The hysteresis deliberately keeps a started session alive across
-            # a temporary sensor outage. Unknown is therefore never equivalent
-            # to "target reached". If another independent reason is already
-            # keeping the window open, leave that stronger decision untouched;
-            # otherwise surface a cautious yellow state until CO₂ can be
-            # measured again.
+            # A missing reading cannot prove completion. Keep stronger independent reasons active.
             if not independent_keep_open:
                 mode = "co2_abwaegung"
                 caution_kind = "measurement_unknown"
@@ -2224,11 +2122,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
             # shared continuation mode does not weaken the action.
             mode = "weiter_lueften"
 
-    # If the user followed an actual CO₂ recommendation, give that airing
-    # at least five minutes before a fast indoor CO₂ drop is allowed to finish
-    # the session. The coordinator only sets this flag while the outdoor
-    # situation has not entered a newly worse category; hard locks were already
-    # handled above and therefore always win immediately.
+    # A confirmed CO₂ airing gets the five-minute minimum subject to safety overrides.
     if (
         data.window_open
         and hard_mode is None
@@ -2367,11 +2261,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         and mode == "routine_warten"
         and recommendation_key in {"better_close", "close_now", "can_close"}
     ):
-        # The live five-minute latch has already satisfied the overdue routine,
-        # so the routine must not remain an active decision reason. Use this
-        # generic close explanation only while the mode itself is still the
-        # routine trade-off. A concrete outside mode (AQ/weather/temperature/
-        # humidity) is more informative and must keep its own reason text.
+        # The five-minute hold already satisfies the overdue routine.
         reason_key = "routine_open_sufficient_close"
         reason_args = {"open_minutes": data.open_minutes}
     elif co2_measurement_unknown_close:
@@ -2639,15 +2529,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
     else:
         reason_key, reason_args = "normal", {}
 
-    # The merge priority and the room-display priority are deliberately not
-    # identical.  For example, an elevated-CO2 hysteresis candidate and a large
-    # temperature deviation can both have merge urgency 1, while the room view
-    # correctly rates the large temperature deviation as level 2.  Using only
-    # ``need`` here could therefore render the open-window room card green /
-    # "can close" even though a stronger secondary indoor reason was still
-    # actively keeping the window-open decision green.  Select the strongest
-    # *display* need across the complete active set, preserving the established
-    # active-needs order only as a tie-break.
+    # Display the strongest active room need, which can differ from the merge winner.
     room_need = need
     room_urgency = _room_display_urgency(room_need, data)
     for candidate_need, _candidate_urgency in active_needs:
@@ -2672,12 +2554,7 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         else None
     )
 
-    # A running temperature session deliberately has a slightly wider 0.5 K
-    # continuation band than the 0.7 K new-start band.  That marginal band must
-    # not change colour merely because the contact flips: keep it a calm yellow
-    # observation on both sides of the contact.  The wording may naturally be
-    # "watch" while closed and "keep briefly" while open, but the judgement is
-    # identical and no green->orange jump is possible.
+    # The 0.5–0.7 K continuation band stays yellow across contact changes.
     if (
         room_need == "temperature"
         and _previous_temperature_context(previous_mode, data.previous_need or "")
@@ -2737,19 +2614,8 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
         room_reason_key = reason_key
         room_reason_args = dict(reason_args)
 
-    # An explicit CO2 session belongs to the native ventilation decision.  It
-    # must not, by itself, increase the independent room-air pressure merely
-    # because the user opened the window and thereby started/continued the
-    # session.  In particular, a room-air result that is genuinely green before
-    # this overlay stays green when the measurements are unchanged.  Non-green
-    # room states may still adopt the session-specific action/text so the two
-    # views remain coherent without turning the window contact into an indoor
-    # urgency input.
-    # The strength of a running CO₂ session is frozen when the user opens the
-    # window. ``previous_need`` changes with every fresh snapshot (for example
-    # co2_high -> co2_elevated while CO₂ is falling) and therefore cannot be the
-    # long-lived source of truth. Keep a one-snapshot legacy fallback for
-    # pre-v0.10.2 in-memory state, but prefer the coordinator-owned session flag.
+    # Opening a window cannot raise room urgency on its own. Session strength
+    # comes from the initial decision, with previous_need as a legacy fallback.
     co2_session_strong_origin = bool(
         data.co2_session_strong_origin
         or (
@@ -2804,15 +2670,8 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
             and co2_session_strong_origin
             and not data.co2_finish_ready
         ):
-            # A strong CO₂ session does not stop being actionable merely
-            # because the initial five-minute hold has elapsed and the native
-            # ventilation perspective now weighs a temperature/humidity
-            # drawback.  As long as the explicit session target is still
-            # pending, the independent room-air view must remain at least a
-            # calm yellow observation instead of claiming that the user can
-            # close the window.  ``lueftung_fertig`` above remains the only
-            # path that turns this remembered strong session green again; hard
-            # locks/newly worse outdoor conditions already win before here.
+            # Keep a pending strong CO₂ session visible after the five-minute minimum.
+            # Safety restrictions and newly adverse outdoor conditions take priority.
             room_color = "yellow"
             room_recommendation_key = "room_keep_brief"
             room_need = "co2_session"
@@ -2887,23 +2746,14 @@ def evaluate_room(data: RoomInput) -> VentilationResult:
     # An unavailable *optional* window contact is a separate data warning.
     # It cannot by itself overwrite the measured indoor need or the main lamp.
 
-    # A normal closing/finished action means no further airing is requested in
-    # the room-air perspective. Yellow is reserved for observation/trade-offs;
-    # it must never accompany a definitive closing action. Apply this only to
-    # the final action, after all session/weather and unknown-contact overlays.
-    # Real safety locks retain their native danger colour in both sensor views.
+    # Completion ends this airing request even if a measurement remains elevated.
     if hard_mode is None and room_recommendation_key in {
         "close_now", "better_close", "can_close"
     } and room_urgency <= 0:
         room_color = "green"
 
-    # Exhaustion means *this attempt is no longer productive*, not that the
-    # measured humidity has recovered. ``disarmed`` intentionally prevents an
-    # endless new open-window request, while the independent room-air display
-    # must continue to show an unresolved reading until RH is actually good.
-    # This is an observation (orange for >=63% RH, yellow at the 60% edge),
-    # never an instruction to keep an ineffective window open. It also applies
-    # on later refreshes and after restoring the persisted session state.
+    # After an ineffective airing, keep elevated RH visible without asking
+    # the user to repeat the same unsuccessful attempt.
     humidity_stalled = (
         hard_mode is None
         and data.humidity_session_exhausted

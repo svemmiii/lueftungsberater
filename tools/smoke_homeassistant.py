@@ -39,7 +39,7 @@ async def check_rooms(hass, domain):
     entry = ConfigEntry(
         version=1, minor_version=16, domain=domain, title="Rooms", options={},
         data={"entry_kind": "local", "weather_source_mode": "manual", "weather_entity": "weather.fixture",
-              "outdoor_temperature": "sensor.ot", "outdoor_humidity": "sensor.oh",
+              "outdoor_temperature": "sensor.ot", "outdoor_humidity": "sensor.oh", "notify_target": "notify.demo",
               "warning_source_mode": "manual", "warning_source": "none"},
         source="user", unique_id=None, subentries_data=rooms, discovery_keys=MappingProxyType({}),
     )
@@ -50,9 +50,71 @@ async def check_rooms(hass, domain):
            for sid in entry.subentries]
     assert len(set(ids)) == 2 and all(ids)
     for eid in ids:
-        assert registry.async_get(eid).disabled_by == er.RegistryEntryDisabler.INTEGRATION
-        assert hass.states.get(eid) is None
-        registry.async_update_entity(eid, disabled_by=None)
+        assert registry.async_get(eid).disabled_by is None
+        assert hass.states.get(eid) is not None
+
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+    from custom_components.lueftungsberater.history_support import history_data, history_sensor_unique_id
+    from custom_components.lueftungsberater.history_usage import HistoryUsage
+    from custom_components.lueftungsberater.const import CONF_NOTIFY_TARGET
+
+    for row in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if row.disabled_by is None:
+            assert (row.hidden_by is None) == row.unique_id.endswith(("_advisor", "_ventilation_recommended")), row
+    room_id = next(iter(entry.subentries))
+    live = registry.async_get_entity_id("sensor", domain, f"{room_id}_advisor")
+    board = hass.data[LOVELACE_DATA].dashboards[None]
+    watcher = HistoryUsage(hass, entry)
+    saved_view = {"views": [{"title": "Rooms", "cards": [
+        {"type": "conditional", "conditions": [], "card": {
+            "type": "custom:lueftungsberater-history-card", "entity": live, "metrics": ["absolute_delta"]}}
+    ]}]}
+    await board.async_save(saved_view)
+    await watcher.reconcile(0)
+    await hass.async_block_till_done()
+    assert set(history_data(hass, entry.entry_id)[room_id]) == {"decision", "absolute_delta"}
+    uid = history_sensor_unique_id(room_id, "absolute_delta")
+    helper = registry.async_get_entity_id("sensor", domain, uid)
+    assert registry.async_get(helper).hidden_by == er.RegistryEntryHider.INTEGRATION
+    assert hass.states.get(helper).state not in ("unknown", "unavailable")
+    await board.async_save({"views": []})
+    await watcher.reconcile(0)
+    await hass.async_block_till_done()
+    assert hass.states.get(helper).state == "unknown"
+    assert (await watcher.store.async_load())[uid] > 0
+    await board.async_save(saved_view)
+    await watcher.reconcile(0)
+    await hass.async_block_till_done()
+    assert hass.states.get(helper).state not in ("unknown", "unavailable")
+    assert (await watcher.store.async_load())[uid] is None
+    watcher.close()
+
+    # Real HA menu routing with a local, isolated notify action.
+    hass.states.async_set("notify.demo", "unknown")
+    sent = []
+    async def record(call):
+        sent.append(dict(call.data))
+
+    hass.services.async_register("notify", "send_message", record)
+    assert entry.data.get(CONF_NOTIFY_TARGET) == "notify.demo"
+    edit = await hass.config_entries.flow.async_init(
+        domain, context={"source": "reconfigure", "entry_id": entry.entry_id})
+    from custom_components.lueftungsberater.config_flow import _local_form_defaults
+    defaults = _local_form_defaults(entry)
+    defaults = {section: {k: v for k, v in values.items() if v is not None} if isinstance(values, dict) else values for section, values in defaults.items()}
+    defaults["notifications"]["prepare_test"] = True
+    fid = edit["flow_id"]
+    menu = await hass.config_entries.flow.async_configure(fid, defaults)
+    assert menu["step_id"] == "notification_test" and not sent
+    reply = await hass.config_entries.flow.async_configure(fid, {"next_step_id": "send_notification_test"})
+    assert reply["step_id"] == "test_accepted" and len(sent) == 1, (reply, sent)
+    back = await hass.config_entries.flow.async_configure(fid, {"next_step_id": "back_to_notifications"})
+    assert back["step_id"] == "reconfigure"
+    aborted = hass.config_entries.flow.async_abort(fid)
+    if inspect.isawaitable(aborted):
+        await aborted
+    hass.services.async_remove("notify", "send_message")
+    print("PASS registry visibility, nested dashboard activation, persisted grace and cancellation, notification menu")
     def coordinators():
         return [get_room_coordinator(hass, entry, room) for room in entry.subentries.values()]
 
@@ -101,6 +163,7 @@ async def check_rooms(hass, domain):
 async def run(folder: str, isolated_network: bool):
     domain = "lueftungsberater"
     (Path(folder) / "custom_components").symlink_to(Path(__file__).resolve().parents[1] / "custom_components")
+    await asyncio.to_thread(Path(folder, "configuration.yaml").touch, exist_ok=False)
     sys.path.insert(0, folder)
     hass = HomeAssistant(folder)
     hass.config.skip_pip = True

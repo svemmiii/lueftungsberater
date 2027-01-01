@@ -57,4 +57,4 @@ const noPM=make(keys.filter(key=>key!=='pm25_in'));noPM._render();
 assert.doesNotMatch(noPM.shadowRoot.innerHTML,/data-history-focus="pm25"/,'unconfigured curve groups are absent from toolbar');
 const onlyOutdoor=make(['co2_out']);onlyOutdoor._render();
 assert.equal((onlyOutdoor.shadowRoot.innerHTML.match(/data-instrument-lane=/g)||[]).length,0,'outside-only measurement has no side instrument');
-console.log('PASS COMPLETE4: paired colors, split override, dynamic focus, inside-only instrument, outdoor red dashes, synchronized markers');
+console.log('PASS paired colors, split override, dynamic focus, inside-only instrument, outdoor red dashes, synchronized markers');

@@ -190,7 +190,7 @@ async function matrix() {
       assert(el && el.getClientRects().length, scenario+" invisible "+key);
       const s=getComputedStyle(el);
       assert(s.color===color && s.textDecorationLine==="underline" &&
-        s.textDecorationStyle==="dotted" && s.textDecorationColor===color,
+        s.textDecorationStyle==="dashed" && s.textDecorationColor===color,
         [scenario,key,s.color,s.textDecoration,el.outerHTML.slice(0,160)].join(" "));
       styles++;
       trace.push([language,theme,view,key,el.textContent.trim().slice(0,230),s.color,s.textDecorationStyle]);
@@ -257,7 +257,7 @@ async function matrix() {
           for (const name of ["area_unknown","impact_uncertain","impact_uncertain_detail"]) {
             marked(lines.find(line=>line.textContent.includes(t["warning_"+name])), "geocode "+name);
           }
-          assert(!root.querySelector(".official-warning").textContent.includes("🔒"),scenario+" lock");
+          assert(!root.querySelector(".official-warning").textContent.includes(String.fromCodePoint(0x1f512)),scenario+" lock");
           card.remove();
         }
         const note = {relevant:true, safety_impact:"uncertain",phase:"start_unknown",

@@ -183,7 +183,7 @@ const widths = [180,200,220,240,260,280,320,375,600];
     result=[{...group,available:false,rooms:[]}];
     await ov._fetchRemote();
     const hint=ov._dialog?.querySelector(".lb-technical");
-    if (!hint || getComputedStyle(hint).textDecorationStyle!=="dotted" ||
+    if (!hint || getComputedStyle(hint).textDecorationStyle!=="dashed" ||
         getComputedStyle(hint).color!=="rgb(249, 199, 79)" || hint.textContent!==packs.de.overview_not_reachable)
       throw Error("offline instance");
     result=[{...group,id:"remote:x"}];

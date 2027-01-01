@@ -23,7 +23,7 @@ for(const layout of ['classic','split']) {
   assert.match(html,/48 Stunden/,'an ongoing 48-hour airing must not disappear');
   assert.match(html,/Fenster\/Tür gerade offen|Fenster offen|Fenster\/Tür offen/);
   assert.match(html,/lb-missing/,'unavailable sensors are highlighted');
-  assert.match(html,/text-decoration-style: dotted/,'missing sensor marking has dotted underline');
+  assert.match(html,/text-decoration-style: dashed/,'missing sensor marking has dashed underline');
   assert.doesNotMatch(html,/Gestern zuletzt gelüftet/,'current airing must not be replaced by historical text');
 }
 const manual = new ctx.CardClass();manual.setConfig({entity:'sensor.room',force_expanded:true});

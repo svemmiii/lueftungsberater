@@ -1,6 +1,7 @@
 """On-demand, entry-scoped HTTP polling diagnostics."""
 from __future__ import annotations
 
+import math
 import re
 
 from homeassistant.config_entries import ConfigEntry
@@ -25,15 +26,17 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
     polling = {key: stats[key] for key in (
         "requests", "retries", "spacing_seconds", "queued", "deadline_overrides",
         "urgent_bypasses", "expected_requests_per_hour",
-    ) if key in stats}
+    ) if type(stats.get(key)) in (int, float) and math.isfinite(stats[key])}
     sources = {}
     for name, source in stats.get("sources", {}).items():
+        if name not in {"weather", "observations", "forecast", "air_model", "air_stations", "warnings"} or not isinstance(source, dict):
+            continue
         # Provider exceptions may contain a URL, coordinates or credentials.
         error = source.get("error")
-        safe = re.fullmatch(r"(?:[A-Za-z]+(?:Error|Exception)(?:: HTTP [1-5][0-9]{2})?|provider_unavailable|partial_response|refresh_budget_exhausted|nina_partial_failure)", str(error))
+        safe = re.fullmatch(r"(?:(?:TimeoutError|ClientError|ClientResponseError|ClientConnectorError|OSError|ValueError|ConnectionError|RuntimeError|ServerTimeoutError)(?:: HTTP [1-5][0-9]{2})?|provider_unavailable|partial_response|refresh_budget_exhausted|nina_partial_failure)", str(error))
         sources[name] = {
-            "last_attempt": source.get("last_attempt"),
-            "last_success": source.get("last_success"),
+            "last_attempt": _iso(_parse_dt(source.get("last_attempt"))),
+            "last_success": _iso(_parse_dt(source.get("last_success"))),
             "error": safe.group() if safe else "**REDACTED**" if error else None,
         }
     polling["sources"] = sources
@@ -177,7 +180,7 @@ def _weather_fields(hass, entry, state, now):
             "preferred_source": preferred, "actual_source": safe,
             "validity": "fresh" if selected else "stale" if previous else "missing",
             "last_attempt": _iso(state.part_attempted_at.get(part)) if state else None,
-            "last_success": previous.get("fetched_at"), "last_valid_point": _iso(observed),
+            "last_success": _iso(_parse_dt(previous.get("fetched_at"))), "last_valid_point": _iso(observed),
             "age_seconds": _age(observed, now),
             "fallback_reason": "no_fresh_station_measurement" if preferred == "dwd_station" and safe and safe != preferred else None,
         }

@@ -24,6 +24,8 @@ from .co2 import async_get_or_create_co2_tracker, async_stop_entry_co2_trackers
 from .compat import pin_subentry_capabilities
 from .mold import async_get_or_create_mold_tracker, async_stop_entry_mold_trackers
 from .history import async_cleanup_legacy_room_history
+from . import history_bindings
+from .history_usage import async_interrupt_history, finish_history_transfer, watch_history
 from .recorder_maintenance import (
     async_purge_recorder_history,
     async_refresh_recorder_entity_index,
@@ -305,12 +307,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         updates["minor_version"] = 9
 
     if entry.version == 1 and entry.minor_version < 14:
-        # v0.11.0 adds location-driven automatic weather/warning providers.
-        # Existing weather selections remain authoritative so upgrades never
-        # silently change ventilation behaviour. Existing warning integrations
-        # are retained as a supplemental source while automatic official
-        # warnings become available alongside them. New installations default
-        # to automatic sources directly in the config flow.
+        # Keep existing weather choices and supplement configured warnings on migration.
         cleaned_data = dict(updates.get("data", entry.data))
         if entry_kind(entry) == ENTRY_KIND_LOCAL:
             if CONF_WEATHER_SOURCE_MODE not in cleaned_data:
@@ -382,6 +379,17 @@ async def _async_cleanup_runtime_after_failed_setup(
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one local or Tailscale-remote Lüftungsassistent entry."""
+    loaded = False
+    try:
+        loaded = await _async_setup_entry(hass, entry)
+        return loaded
+    finally:
+        finish_history_transfer(hass, entry)
+        if not loaded and entry_kind(entry) == ENTRY_KIND_LOCAL and hasattr(hass, "data"):
+            await async_interrupt_history(hass, entry)
+
+
+async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Keep Home Assistant's per-entry subentry capability cache in sync with
     # our local-vs-remote model. Remote/Tailscale peers are read-only.
     pin_subentry_capabilities(entry)
@@ -465,6 +473,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await async_purge_recorder_history(hass, {entry.entry_id})
         except Exception:  # noqa: BLE001 - Recorder housekeeping must not unload active rooms
             _LOGGER.warning("Optional Recorder maintenance failed for %s", entry.entry_id, exc_info=True)
+        watch_history(hass, entry)
         entry.async_on_unload(entry.add_update_listener(_async_reload))
         return True
     except Exception:
@@ -512,6 +521,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove persistent data owned by an uninstalled config entry."""
+    finish_history_transfer(hass, entry)
+    if lock := hass.data.get(DOMAIN, {}).get("history_usage_locks", {}).get(entry.entry_id):
+        # Wait for the retiring observer's last save before removing its store.
+        async with lock:
+            pass
     # Normal config-entry reloads intentionally retain the in-memory assistant
     # warning fingerprint to avoid duplicate pushes. Permanent removal is the
     # point where that transient state must be discarded.
@@ -530,6 +544,12 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     # recorder index therefore supplies former entity IDs which the registry can
     # no longer enumerate. Purge those first, then remove every compact Store.
     await async_remove_recorder_entity_index(hass, entry.entry_id)
+    for key in ("history_enabled", "history_stores", "history_added", "history_pending",
+                "history_plan", "history_enable_locks", "history_retry_adders", "history_adders",
+                "history_load_errors", "history_usage_locks"):
+        hass.data.get(DOMAIN, {}).get(key, {}).pop(entry.entry_id, None)
+    hass.data.get(DOMAIN, {}).get("history_unverified", set()).discard(entry.entry_id)
+    await history_bindings.async_remove_bindings(hass, entry)
     await async_remove_entry_stores(hass, entry.entry_id)
     async_clear_nina_details_cache(hass, entry)
     clear_auto_provider_cache(hass, entry)

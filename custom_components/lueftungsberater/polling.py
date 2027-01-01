@@ -1,9 +1,4 @@
-"""Measured HTTP pacing shared by the automatic providers of one advisor.
-
-The queue spaces real requests, not synthetic timer ticks. Deadlines and warning
-requests take precedence over spacing. No provider's cache lifetime is extended.
-This module deliberately has no Home Assistant dependency (including its clock).
-"""
+"""Space HTTP request starts across providers for one advisor."""
 from __future__ import annotations
 
 import asyncio

@@ -47,7 +47,10 @@ Bei einem Sensor an einer besonders kalten Wand- oder Fensteroberfläche kann de
 
 Bei einem sich bewegenden Fenster gilt die gemeldete Position. Bei 0 % ist das Fenster geschlossen, oberhalb davon mindestens teilweise geöffnet. Ohne Position gilt während der Bewegung der letzte bestätigte Zustand. Fehlt er oder widersprechen sich Position und Zustand, bleibt die Lage unbekannt. Die Mindestdauer für eine bestätigte Lüftung bleibt bei fünf Minuten.
 
-### Lüftung empfohlen für Automationen aktivieren
+### Lüftung empfohlen für Automationen verwenden
+
+Neue lokale Räume erhalten den Binärsensor ab v0.13.0 automatisch. Bei bestehenden Räumen behält Home Assistant die Einstellung bei. Falls der Sensor bisher deaktiviert war, kannst du ihn bei Bedarf einschalten.
+
 
 1. Gehe zu **Einstellungen → Geräte & Dienste → Entitäten** und zeige auch deaktivierte Entitäten an.
 2. Suche beim gewünschten lokalen Raum nach **Lüftung empfohlen** und aktiviere die Entität.
@@ -86,3 +89,17 @@ Falls HACS noch denselben Versionsstand anzeigt, prüfe, ob im Repository bereit
 Im globalen Home-Assistant-Dialog für „Raum hinzufügen“ können unter Umständen auch Remote-Instanzen angeboten werden. Ein lokaler Raum lässt sich dort dennoch nicht an einen Remote-Hub anhängen; die Integration lehnt das ab. Verwende dafür einen lokalen Assistenten.
 
 [← Zur Übersicht](../README.md)
+
+## Benachrichtigung testen
+
+Speichere zuerst ein Benachrichtigungsziel. Öffne anschließend die Konfiguration der lokalen Installation erneut. Wähle im Abschnitt Benachrichtigungen den Test aus und gehe weiter. Kontrolliere das angezeigte gespeicherte Ziel. Erst der Knopf zum Senden löst die Testnachricht aus. Zurück führt zum Formular mit deinem Entwurf. Die Rückmeldung bestätigt, ob Home Assistant den Auftrag akzeptiert hat. Den Empfang prüfst du am Zielgerät.
+
+## Warum bleibt der Lüftungsbedarf bei 1.370 ppm bestehen?
+
+Sobald der Raum 1.400 ppm erreicht hat, bleibt der hohe CO₂-bedingte Bedarf bis zum ersten Wert unter 1.350 ppm aktiv. Bei fallenden 1.370 ppm ist er also weiter aktiv. Bei steigenden 1.370 ppm ohne vorheriges Erreichen von 1.400 ppm bleibt er inaktiv. Der Messwert und seine fachliche Einordnung ändern sich dabei nicht. Andere Gründe, Mindestdauer und Sicherheitssperren entscheiden weiterhin mit.
+
+Nach einer bestätigten Lüftung kann eine eigene Wiederanlaufgrenze gelten. Sobald die CO₂-Anforderung wieder aktiv ist, lässt ein Rückgang von 1.400 auf 1.399 ppm sie nicht erneut verschwinden.
+
+## Wann braucht es eine zweite Messung?
+
+Bei kleinen Rückbewegungen direkt an einer anderen Entscheidungsgrenze wartet die Empfehlung auf eine zweite, unabhängige Messung derselben Größe. Beispielsweise löst ein Windwert von 50 km/h die entsprechende Vorsicht sofort aus. Sinkt er auf 49,9 km/h, bestätigt erst eine weitere Messung auf der ruhigeren Seite die Rücknahme. Das erneute Auswerten eines gespeicherten Wetterwerts genügt dafür nicht. Größere Änderungen, Warnungen und bestätigte Fensterereignisse werden sofort ausgewertet. Aktuelle Messwerte bleiben sichtbar.

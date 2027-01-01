@@ -108,28 +108,24 @@ def _mask(geometry, instructions):
     }).decode()
 
 
-def features(path: Path):
+def _feature_texts(path: Path):
     """Read the exact compact FeatureCollection in bounded windows, one feature at a time."""
     prefix = '{"crs":{"properties":{"name":"urn:ogc:def:crs:OGC:1.3:CRS84"},"type":"name"},"features":['
     suffix = '],"type":"FeatureCollection"}'
-    decoder = json.JSONDecoder()
+    marker = ',"type":"Feature"}'
     with path.open(encoding="utf-8") as file:
         if file.read(len(prefix)) != prefix:
             raise ValueError("Unexpected coordinate system or document format")
         chunk = file.read(131072)
         while True:
-            while True:
-                try:
-                    feature, end = decoder.raw_decode(chunk)
-                except json.JSONDecodeError:
-                    more = file.read(131072)
-                    if len(chunk) >= 1048576 or not more:
-                        raise ValueError("Truncated or oversized feature") from None
-                    chunk += more
-                else:
-                    break
-            yield feature
-            del feature
+            # Avoid building a partial coordinate tree at each read boundary.
+            while (at := chunk.find(marker)) < 0:
+                more = file.read(131072)
+                if len(chunk) >= 1048576 or not more:
+                    raise ValueError("Truncated or oversized feature")
+                chunk += more
+            end = at + len(marker)
+            yield chunk[:end]
             chunk = chunk[end:]
             if len(chunk) < len(suffix):
                 chunk += file.read(131072)
@@ -141,26 +137,60 @@ def features(path: Path):
                 raise ValueError("Incomplete feature collection")
 
 
+def features(path: Path):
+    for text in _feature_texts(path):
+        yield json.loads(text)
+
+
 def _typed(name, code):
     if any(not x or x != x.strip().upper() or "|" in x for x in (name, code)):
         raise ValueError("Malformed area code")
     return f"{name}|{code}"
 
 
-def _rows(folder, release):
+def _region(text, native):
+    # The audited edition is already canonical except for exponent notation.
+    # SQLite validates JSON without allocating Python objects for every vertex.
+    if native is not None:
+        row = native.execute("""
+            SELECT json_extract(?1, '$.properties.code'), json_extract(?1, '$.properties.type'),
+                   json_extract(?1, '$.geometry.type'), json_extract(?1, '$.geometry')
+            WHERE json_valid(?1) AND json_extract(?1, '$.type') = 'Feature'
+        """, (text,)).fetchone()
+        if not row:
+            raise ValueError("Malformed feature")
+        code, kind, shape, geometry = row
+        if kind != "EMMA_ID" or shape not in ("Polygon", "MultiPolygon"):
+            raise ValueError("Unexpected region")
+        if "e-" not in geometry and "e+" not in geometry:
+            return _typed(kind, code), geometry.encode()
+
+    feature = json.loads(text)
+    props, geometry = feature["properties"], feature["geometry"]
+    if (feature["type"] != "Feature" or props["type"] != "EMMA_ID"
+            or geometry["type"] not in ("Polygon", "MultiPolygon")):
+        raise ValueError("Unexpected region")
+    return _typed(props["type"], props["code"]), encode(geometry)
+
+
+def _rows(folder, release, db=None):
     rules = (ASSETS / "topology.json").read_bytes()
     if sha256(rules).hexdigest() != release.topology:
         raise ValueError("Topology review does not match the requested edition")
     rules = json.loads(rules)
-    for feature in features(folder / release.shapes.name):
-        props, geometry = feature["properties"], feature["geometry"]
-        if (feature["type"] != "Feature" or props["type"] != "EMMA_ID"
-                or geometry["type"] not in ("Polygon", "MultiPolygon")):
-            raise ValueError("Unexpected region")
-        raw = encode(geometry)
+    native = None
+    if db is not None and release.shapes == CURRENT.shapes:
+        try:
+            db.execute("SELECT json_valid('{}'), json_extract('{}', '$')").fetchone()
+        except sqlite3.OperationalError:
+            pass
+        else:
+            native = db
+    for text in _feature_texts(folder / release.shapes.name):
+        key, raw = _region(text, native)
         rule = rules.pop(sha256(raw).hexdigest(), None)
-        mask = _mask(geometry, rule) if rule else None
-        yield _typed(props["type"], props["code"]), lzma.compress(raw, preset=0), mask
+        mask = _mask(json.loads(raw), rule) if rule else None
+        yield key, lzma.compress(raw, preset=0), mask
     if rules:
         raise ValueError("Missing regions with reviewed topology")
 
@@ -256,7 +286,7 @@ def build(path: Path, folder: Path, release: Release, *, legacy: Path | None = N
                                old.execute("SELECT key,geometry,uncertainty FROM region"))
                 db.executemany("INSERT INTO alias VALUES(?,?)", old.execute("SELECT key,target FROM alias"))
         else:
-            db.executemany("INSERT INTO region VALUES(?,?,?)", _rows(folder, release))
+            db.executemany("INSERT INTO region VALUES(?,?,?)", _rows(folder, release, db))
             db.executemany("INSERT INTO alias VALUES(?,?)", _aliases(folder / release.aliases.name))
         if _digest(db, canonical=True, legacy=legacy is not None) != release.fingerprint:
             raise ValueError("Snapshot does not match the reviewed geometry, masks and mappings")

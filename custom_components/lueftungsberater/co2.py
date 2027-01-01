@@ -8,6 +8,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -38,6 +39,10 @@ def _state_to_float(state: Any) -> float | None:
     """Parse a Home Assistant State object to a float."""
     if state is None:
         return None
+    from .air_sensors import compatible_gas
+
+    if not compatible_gas(state, "co2"):
+        return None
     raw = getattr(state, "state", None)
     if raw in {None, "", "unknown", "unavailable", "none"}:
         return None
@@ -52,6 +57,24 @@ def _state_to_float(state: Any) -> float | None:
     if not math.isfinite(number) or not 250.0 <= number <= 1_000_000.0:
         return None
     return number
+
+
+class _Co2Store(Store):
+    """Only restore grace for the same registered sensor or unregistered entity."""
+
+    def __init__(self, hass, key, entity_id):
+        super().__init__(hass, STORAGE_VERSION, key)
+        self.entity_id = entity_id
+        row = er.async_get(hass).async_get(entity_id) if entity_id else None
+        self.registry_id = row.id if row else None
+
+    async def async_load(self):
+        data = await super().async_load()
+        if not isinstance(data, dict):
+            return data
+        if data.get("registry_id") or self.registry_id:
+            return data if data.get("registry_id") == self.registry_id else None
+        return data if data.get("entity_id") == self.entity_id else None
 
 
 class RoomCo2Tracker:
@@ -73,11 +96,10 @@ class RoomCo2Tracker:
         self._store_readonly = False
         self._unsub_state = None
         self._unsub_expiry = None
-        self._store: Store[dict[str, Any]] = Store(
-            hass,
-            STORAGE_VERSION,
-            f"{DOMAIN}.co2.{entry.entry_id}.{subentry.subentry_id}",
+        self._store = _Co2Store(
+            hass, f"{DOMAIN}.co2.{entry.entry_id}.{subentry.subentry_id}", self.entity_id,
         )
+        self.registry_id = self._store.registry_id
 
     @staticmethod
     def _parse_dt(value: Any) -> datetime | None:
@@ -93,8 +115,22 @@ class RoomCo2Tracker:
             parsed = parsed.replace(tzinfo=dt_util.UTC)
         return parsed
 
+    def _sync_identity(self) -> bool:
+        """Invalidate grace only for a proven change of the registry entry."""
+        row = er.async_get(self.hass).async_get(self.entity_id) if self.entity_id else None
+        if row is None or row.id == self.registry_id:
+            return False
+        changed = self.registry_id is not None
+        self.registry_id = self._store.registry_id = row.id
+        if changed:
+            self.last_valid_value = self.last_valid_at = self.unavailable_since = None
+            self._schedule_expiry()
+        return changed
+
     def _payload(self) -> dict[str, Any]:
         return {
+            "entity_id": self.entity_id,
+            "registry_id": self.registry_id,
             "last_valid_value": self.last_valid_value,
             "last_valid_at": self.last_valid_at.isoformat() if self.last_valid_at else None,
             "unavailable_since": (
@@ -252,7 +288,7 @@ class RoomCo2Tracker:
     @callback
     def _async_state_changed(self, event: Event) -> None:
         new_state = event.data.get("new_state")
-        old_state = event.data.get("old_state")
+        old_state = None if self._sync_identity() else event.data.get("old_state")
         new_value = _state_to_float(new_state)
 
         now = dt_util.utcnow()
@@ -318,7 +354,10 @@ async def async_get_or_create_co2_tracker(
     bucket = _tracker_bucket(hass, entry.entry_id)
     tracker = bucket.get(subentry.subentry_id)
     if tracker is not None:
-        return tracker
+        if tracker.entity_id == subentry.data.get(CONF_CO2):
+            return tracker
+        await tracker.async_stop()
+        bucket.pop(subentry.subentry_id, None)
 
     tracker = RoomCo2Tracker(hass, entry, subentry)
     try:
@@ -340,9 +379,11 @@ def get_co2_tracker(
 ) -> RoomCo2Tracker | None:
     """Return an initialized room CO2 tracker if present."""
     try:
-        return hass.data[DOMAIN][entry.entry_id][DATA_CO2_TRACKERS].get(
-            subentry.subentry_id
-        )
+        tracker = hass.data[DOMAIN][entry.entry_id][DATA_CO2_TRACKERS].get(subentry.subentry_id)
+        if tracker and tracker.entity_id == subentry.data.get(CONF_CO2):
+            tracker._sync_identity()
+            return tracker
+        return None
     except KeyError:
         return None
 

@@ -73,7 +73,7 @@ let browser;
         if (!node || !node.getClientRects().length) throw Error("not visible: "+where);
         const s=getComputedStyle(node);
         if(s.color!==expected || s.textDecorationLine!=="underline" ||
-           s.textDecorationColor!==expected || s.textDecorationStyle!=="dotted")
+           s.textDecorationColor!==expected || s.textDecorationStyle!=="dashed")
           throw Error([where,s.color,s.textDecoration,node.outerHTML.slice(0,200)].join(" "));
         checks++;
       };

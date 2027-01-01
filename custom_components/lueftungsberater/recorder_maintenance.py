@@ -63,6 +63,79 @@ def _partition_history(entries: Iterable[Any]) -> tuple[list[str], list[str]]:
     return sorted(retained), sorted(transient)
 
 
+def _verify_history_rows(recorder, identities):
+    """Read-only check in Recorder's executor. Entity IDs are reusable."""
+    import json
+    from sqlalchemy import and_, case, select
+    from sqlalchemy.orm import aliased
+    from homeassistant.components.recorder.db_schema import (
+        StateAttributes, States, StatesMeta, StatisticsMeta,
+    )
+    from .history_support import history_sensor_unique_id
+
+    # Statistics have no per-sample registry ID. Never infer ownership from
+    # their name when they can predate our earliest identifiable state.
+    valid = set(identities)
+    with recorder.get_session() as session:
+        # HA records removal as NULL with {}. Require its explicit link to
+        # a nonempty predecessor in this series, also checked below.
+        previous = aliased(States)
+        removed = and_(
+            States.state.is_(None), StateAttributes.shared_attrs == "{}",
+            previous.metadata_id == States.metadata_id, previous.state.is_not(None),
+            previous.state_id < States.state_id, previous.last_updated_ts <= States.last_updated_ts,
+        )
+        sql = (select(StatesMeta.entity_id, StateAttributes.shared_attrs,
+                      case((removed, True), else_=False))
+               .select_from(States)
+               .outerjoin(previous, and_(States.state.is_(None), previous.state_id == States.old_state_id))
+               .join(StatesMeta, States.metadata_id == StatesMeta.metadata_id)
+               .outerjoin(StateAttributes, StateAttributes.attributes_id == States.attributes_id)
+               .where(StatesMeta.entity_id.in_(valid)).distinct())
+        for entity_id, raw, removal in session.execute(sql):
+            if removal or entity_id not in valid:
+                continue
+            attrs = json.loads(raw) if raw else {}
+            room, key = attrs.get("history_room"), attrs.get("history_metric")
+            uid = identities[entity_id]
+            if not room or not key or history_sensor_unique_id(room, key) != uid:
+                valid.discard(entity_id)
+        # Long term series can outlive every raw state. They lack those
+        # provenance fields, so no bulk statistics deletion based on ID.
+        statistics = set(session.scalars(select(StatisticsMeta.statistic_id)
+                                         .where(StatisticsMeta.statistic_id.in_(valid))))
+    return valid, statistics
+
+
+async def _verified_history(hass, ids):
+    """Return exclusively attributable helper state histories and protected statistics."""
+    from homeassistant.helpers.recorder import DATA_INSTANCE
+
+    registry = er.async_get(hass)
+    rows = {key: registry.async_get(key) for key in ids}
+    recorder = hass.data.get(DATA_INSTANCE)
+    if recorder is None:
+        # Without a loaded Recorder there are no database rows to inspect.
+        if "recorder" in hass.config.components:
+            return set(), set(ids)
+        return set(ids), set()
+    identities = {
+        key: row.unique_id for key, row in rows.items()
+        if row and row.platform == DOMAIN and "_history_" in row.unique_id
+    }
+    if not identities:
+        return set(), set(ids)
+    try:
+        await recorder.async_block_till_done()
+        valid, protected = await recorder.async_add_executor_job(
+            _verify_history_rows, recorder, identities
+        )
+    except Exception:
+        _LOGGER.warning("Unable to verify Recorder history ownership. Keeping existing data", exc_info=True)
+        return set(), set(ids)
+    return {key for key in valid if registry.async_get(key) is rows[key]}, protected
+
+
 async def _async_purge_ids(
     hass: HomeAssistant,
     entity_ids: Iterable[str],
@@ -75,6 +148,18 @@ async def _async_purge_ids(
         return True
     if not hass.services.has_service(_RECORDER_DOMAIN, _PURGE_SERVICE):
         return False
+    # A retirement also gates simultaneous daily maintenance of the same
+    # timeline. Recheck after the final executor job, before service dispatch.
+    guards = hass.data.get(DOMAIN, {}).get("history_retirements", {})
+    pending = {key: guards.get(key) for key in ids}
+    valid, _ = await _verified_history(hass, ids)
+    guards = hass.data.get(DOMAIN, {}).get("history_retirements", {})
+    if any(guards.get(key) is not check or (check is not None and not check())
+           for key, check in pending.items()):
+        return False
+    ids = [key for key in ids if key in valid]
+    if not ids:
+        return True
     try:
         # Recorder performs the heavy DB purge in its own task, but blocking=True
         # still lets us detect service/validation failures before forgetting the
@@ -138,6 +223,33 @@ async def _forget_orphan_entry_id(hass: HomeAssistant, entry_id: str) -> None:
     await _save_orphan_entry_ids(hass, entry_ids)
 
 
+def _eligible_index_ids(hass, entry_id, stored, ids):
+    """Only purge an identity we recorded, never a reused entity_id."""
+    registry = er.async_get(hass)
+    owners = stored.get("owners")
+    if not isinstance(owners, dict):
+        return []
+    verified = []
+    for key in ids:
+        proof = owners.get(key)
+        if (not isinstance(key, str) or not key.startswith(("sensor.", "binary_sensor."))
+                or not isinstance(proof, list) or len(proof) != 3 or proof[0] != entry_id
+                or not all(isinstance(part, str) and part for part in proof)):
+            continue
+        row = registry.async_get(key)
+        if row is None:
+            # Even an unregistered replacement can be publishing states.
+            if hass.states.get(key) is not None:
+                continue
+            if registry.async_get_entity_id(key.split(".")[0], DOMAIN, proof[2]):
+                continue
+        elif (row.platform != DOMAIN or row.config_entry_id != entry_id
+              or [entry_id, row.id, row.unique_id] != proof):
+            continue
+        verified.append(key)
+    return sorted(set(verified))
+
+
 async def async_retry_orphaned_recorder_indexes(hass: HomeAssistant) -> set[str]:
     """Retry persistent Recorder cleanup for config entries already removed.
 
@@ -155,7 +267,7 @@ async def async_retry_orphaned_recorder_indexes(hass: HomeAssistant) -> set[str]
         store = _index_store(hass, entry_id)
         stored = await store.async_load() or {}
         raw_ids = stored.get("entity_ids", [])
-        ids = [item for item in raw_ids if isinstance(item, str) and item]
+        ids = _eligible_index_ids(hass, entry_id, stored, raw_ids) if isinstance(raw_ids, list) else []
         if not ids:
             await store.async_remove()
             continue
@@ -183,12 +295,6 @@ async def async_refresh_recorder_entity_index(
     prevents removed rooms from escaping this integration's retention policy.
     """
     registry = er.async_get(hass)
-    current = {
-        str(item.entity_id)
-        for item in _selected_entries(
-            er.async_entries_for_config_entry(registry, entry.entry_id)
-        )
-    }
     store = _index_store(hass, entry.entry_id)
     try:
         stored = await store.async_load()
@@ -211,15 +317,21 @@ async def async_refresh_recorder_entity_index(
         for entity_id in previous_raw
         if isinstance(entity_id, str) and entity_id
     }
-    removed = previous - current
+    rows = _selected_entries(er.async_entries_for_config_entry(registry, entry.entry_id))
+    current = {row.entity_id for row in rows}
+    owners = {row.entity_id: [entry.entry_id, row.id, row.unique_id] for row in rows
+              if getattr(row, "id", None) and row.config_entry_id == entry.entry_id}
+    removed = set(_eligible_index_ids(hass, entry.entry_id, stored, previous - current))
     purge_ok = True
     if removed:
         purge_ok = await _async_purge_ids(hass, removed, keep_days=0)
     # Keep failed purge candidates in the compact index so the next reload or
     # maintenance pass can retry them instead of forgetting them permanently.
     remembered = current if purge_ok else current | removed
+    if not purge_ok:
+        owners.update({key: stored["owners"][key] for key in removed})
     try:
-        await store.async_save({"entity_ids": sorted(remembered)})
+        await store.async_save({"entity_ids": sorted(remembered), **({"owners": owners} if owners else {})})
     except Exception:  # noqa: BLE001 - optional recorder index must not block room setup
         _LOGGER.warning("Unable to update Recorder entity index for %s", entry.entry_id, exc_info=True)
 
@@ -239,7 +351,7 @@ async def _async_retry_removed_recorder_index(
     store = _index_store(hass, entry_id)
     stored = await store.async_load() or {}
     entity_ids = stored.get("entity_ids", [])
-    ids = [item for item in entity_ids if isinstance(item, str) and item]
+    ids = _eligible_index_ids(hass, entry_id, stored, entity_ids) if isinstance(entity_ids, list) else []
     if not ids:
         await store.async_remove()
         await _forget_orphan_entry_id(hass, entry_id)
@@ -293,7 +405,9 @@ async def async_remove_recorder_entity_index(
     entity_ids = stored.get("entity_ids", [])
     purge_ok = True
     if isinstance(entity_ids, list):
-        purge_ok = await _async_purge_ids(hass, entity_ids, keep_days=0)
+        ids = _eligible_index_ids(hass, entry_id, stored, entity_ids)
+        if ids:
+            purge_ok = await _async_purge_ids(hass, ids, keep_days=0)
     if purge_ok:
         await store.async_remove()
         await _forget_orphan_entry_id(hass, entry_id)
@@ -314,10 +428,8 @@ async def async_purge_recorder_history(
 ) -> None:
     """Keep useful history bounded and discard redundant helper timelines.
 
-    The advisor/action state, indoor absolute humidity, last confirmed airing
-    and hard-safety binary sensor keep RECORDER_RETENTION_DAYS. Other derived
-    Lüftungsassistent entities are live helpers and are purged with keep_days=0
-    during the daily maintenance run instead of duplicating source history.
+    Retention is a request, never proof of ownership. Leave timelines
+    without verifiable history markers to Home Assistant's own retention.
     """
     if not hass.services.has_service(_RECORDER_DOMAIN, _PURGE_SERVICE):
         _LOGGER.debug("Recorder purge_entities is unavailable; skipping retention")
@@ -336,29 +448,21 @@ async def async_purge_recorder_history(
         return
 
     registry = er.async_get(hass)
-    retained_ids: set[str] = set()
-    history_ids: set[str] = set()
-    transient_ids: set[str] = set()
-    for entry_id in entry_ids:
-        retained, transient = _partition_history(
-            er.async_entries_for_config_entry(registry, entry_id)
-        )
-        retained_ids.update(retained)
-        transient_ids.update(transient)
-        for item in _selected_entries(er.async_entries_for_config_entry(registry, entry_id)):
-            if "_history_" in str(getattr(item, "unique_id", "") or ""):
-                history_ids.add(str(item.entity_id))
-    retained_ids.difference_update(history_ids)
+    def current_ids():
+        # Re-read after each asynchronous purge. A registry rename or reuse
+        # while Recorder is busy invalidates the previously selected identity.
+        groups = [set(), set(), set()]
+        for entry_id in entry_ids:
+            rows = _selected_entries(er.async_entries_for_config_entry(registry, entry_id))
+            retained, transient = _partition_history(rows)
+            history = {row.entity_id for row in rows if "_history_" in str(row.unique_id)}
+            groups[0].update(set(retained) - history)
+            groups[1].update(history)
+            groups[2].update(transient)
+        return groups
 
-    await _async_purge_ids(
-        hass,
-        retained_ids,
-        keep_days=RECORDER_RETENTION_DAYS,
-    )
-    await _async_purge_ids(
-        hass, history_ids, keep_days=HISTORY_RECORDER_RETENTION_DAYS,
-    )
-    await _async_purge_ids(hass, transient_ids, keep_days=0)
+    for ids, days in enumerate((RECORDER_RETENTION_DAYS, HISTORY_RECORDER_RETENTION_DAYS, 0)):
+        await _async_purge_ids(hass, current_ids()[ids], keep_days=days)
 
 
 @callback

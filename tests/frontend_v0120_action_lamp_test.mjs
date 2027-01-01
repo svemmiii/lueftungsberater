@@ -28,7 +28,7 @@ for (const mode of ['room_air','ventilation']) {
     ventilation_recommendation_key:'better_close'};
   assert.equal(ctx.perspectiveStatus(attrs),mode==='room_air'?'green':'orange');
 }
-// A v0.12.0 COMPLETE(15) remote snapshot stored its native suitability here.
+// A remote snapshot stored its native suitability here.
 assert.equal(ctx.perspectiveStatus({display_mode:'ventilation',status:'green',
   action_semantics_version:1,ventilation_status:'green',
   ventilation_suitability_status:'red'}),'red');
@@ -60,7 +60,7 @@ history._history=[{t:date,kind:'decision',key:'open_now',attrs:{
   ventilation_suitability_status:'orange',action_semantics_version:1}}];
 history._decisionEvents=history._history;
 assert.equal(history._historicalDecision(date+1000).color,'orange',
-  'recover the archived suitability from the COMPLETE(15) compatibility field');
+  'recover the archived suitability from the legacy compatibility field');
 const overview = new ctx.Overview();
 overview._hass = { language: 'de', states: {} };
 overview._config = {};

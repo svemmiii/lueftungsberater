@@ -45,14 +45,7 @@ def _room_device(
 
 @callback
 def async_sync_room_device_areas(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Apply explicitly configured room areas to their HA device entries.
-
-    Older rooms which have no ``area_id`` key are deliberately left untouched,
-    so updating to v0.9.4 cannot erase an area a user may already have assigned
-    manually in Home Assistant. Once a room has used the v0.9.4 area option, the
-    stored value becomes authoritative; storing ``None`` explicitly clears a
-    previous integration-managed assignment.
-    """
+    """Apply explicit room areas without overwriting user assignments."""
     registry = dr.async_get(hass)
     area_registry = ar.async_get(hass)
 

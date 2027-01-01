@@ -1176,7 +1176,7 @@ def test_mixed_language_parsers_are_reentrant():
         results = list(workers.map(lambda item: assess(item[0])["hard_lock"], inputs))
     assert results == [locked for _, locked in inputs]
 
-# COMPLETE(8) findings: CAP numeric independence, local regional maxima,
+# findings: CAP numeric independence, local regional maxima,
 # separately switchable FR/ES/IT/NL warning-text packs.
 @pytest.mark.parametrize("language,field,value", [
     ("ja-JP", "gusts", "~110 [km/h]"),

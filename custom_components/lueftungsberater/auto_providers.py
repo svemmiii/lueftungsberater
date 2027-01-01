@@ -1,10 +1,4 @@
-"""Location-driven automatic weather and official-warning providers.
-
-The automatic provider layer deliberately does not create or reconfigure other
-Home Assistant integrations.  It consumes public coordinate-based provider APIs
-and exposes a small normalized cache to ``providers.py``.  User-selected HA
-weather/warning integrations remain available as explicit overrides.
-"""
+"""Fetch weather and warnings for the current position."""
 from __future__ import annotations
 
 import asyncio
@@ -61,6 +55,7 @@ from .warning_language import (
     xml_infos as _cap_xml_infos, with_area as _cap_with_area,
     info_area_element as _cap_info_area_element,
     geographic_signature as _cap_geographic_signature,
+    shared_mowas_order as _shared_mowas_order, protection_evidence,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -224,7 +219,10 @@ class AutoWeatherData:
     outdoor_co2_source: str | None = None
     outdoor_co2_updated_at: datetime | None = None
     outdoor_co2_observed_at: datetime | None = None
+    model_fallback: dict[str, tuple[Any, dict]] = field(default_factory=dict)
+    station_fallback: dict[str, list[tuple[Any, dict]]] = field(default_factory=dict)
     forecast_error: str | None = None
+    condition_reserve: str | None = None
 
 
 @dataclass(slots=True)
@@ -256,6 +254,11 @@ class AutoWarningRecord:
     timing_uncertain: bool = False
     language: str = ""
     info_blocks: tuple[Any, ...] = ()
+    area_label: str = ""
+
+    @property
+    def protection(self):
+        return protection_evidence(self)
 
 
 @dataclass(slots=True)
@@ -277,6 +280,9 @@ class AutoWarningData:
     pending_feed: tuple[str, datetime, Any, dict[str, str]] | None = None
     retired: set[tuple[str, str, str, datetime]] = field(default_factory=set)
     feed_outage: bool = False
+    unverified_withdrawals: set[tuple[str, str]] = field(default_factory=set)
+    # Originals removed from the visible list still serve as evidence for this fetch.
+    withdrawn_evidence: tuple[AutoWarningRecord, ...] = field(default=(), repr=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -303,6 +309,8 @@ class AutoProviderState:
     forecast_retry_at: datetime | None = None
     warning: AutoWarningData | None = None
     warning_attempted_at: datetime | None = None
+    nina_unresolved: set[tuple[str, str]] = field(default_factory=set)
+    nina_latest: dict[tuple[str, str], tuple[str, AutoWarningRecord]] = field(default_factory=dict)
     nina_cache: dict[str, tuple[datetime, dict[str, Any] | None, Any]] = field(default_factory=dict)
     nina_districts: list[tuple[str, dict[str, Any], tuple[float, float, float, float] | None]] | None = None
     nina_districts_at: datetime | None = None
@@ -373,6 +381,12 @@ def _state(hass: HomeAssistant, entry: ConfigEntry) -> AutoProviderState:
     return current
 
 
+WEATHER_FIELDS = {
+    "temperature": "temperature", "humidity": "humidity", "condition": "condition",
+    "precipitation": "precipitation", "wind_speed": "wind_speed_kmh", "wind_gust": "wind_gust_kmh",
+}
+
+
 def auto_weather_data(hass: HomeAssistant, entry: ConfigEntry) -> AutoWeatherData | None:
     state = _state(hass, entry)
     data = state.weather
@@ -381,9 +395,7 @@ def auto_weather_data(hass: HomeAssistant, entry: ConfigEntry) -> AutoWeatherDat
     now = dt_util.utcnow()
     changes = {}
     sources = dict(data.measurement_sources)
-    for key, attribute in {"temperature": "temperature", "humidity": "humidity",
-            "condition": "condition", "precipitation": "precipitation",
-            "wind_speed": "wind_speed_kmh", "wind_gust": "wind_gust_kmh"}.items():
+    for key, attribute in WEATHER_FIELDS.items():
         source = sources.get(key, {})
         fetched = _parse_dt(source.get("fetched_at")) or data.fetched_at
         observed = _parse_dt(source.get("observation_at"))
@@ -392,6 +404,24 @@ def auto_weather_data(hass: HomeAssistant, entry: ConfigEntry) -> AutoWeatherDat
         ):
             changes[attribute] = None
             sources.pop(key, None)
+            alternatives = list(data.station_fallback.get(key, ()))
+            if key in data.model_fallback:
+                alternatives.append(data.model_fallback[key])
+            for value, meta in alternatives:
+                measured = _parse_dt(meta.get("observation_at"))
+                retrieved = _parse_dt(meta.get("fetched_at")) or data.fetched_at
+                if (_fresh(retrieved, AUTO_PROVIDER_STALE_MAX_AGE, now)
+                        and (measured is None or _fresh(measured, _DWD_OBSERVATION_MAX_AGE, now))):
+                    changes[attribute] = value
+                    sources[key] = dict(meta)
+                    break
+    if changes and data.station_id:
+        primary = min((m for m in sources.values() if m.get("provider") == "dwd_station"),
+                      key=lambda m: m.get("distance_km", float("inf")), default={})
+        changes.update(station_id=primary.get("station_id"), station_name=primary.get("station_name"),
+                       station_distance_km=primary.get("distance_km"))
+        if not primary:
+            changes["provider_domain"] = "dwd_icon" if data.country == "DE" else "open_meteo"
     quality = {kind: value for kind, value in data.air_quality_values.items()
                if _fresh(data.air_quality_updated_at.get(kind, data.fetched_at), timedelta(hours=3), now)
                and (kind not in data.air_quality_observed_at or
@@ -686,7 +716,9 @@ def _observation_time(value: Any, zone: tzinfo) -> datetime | None:
 
 def _open_meteo_condition(code: Any) -> str | None:
     try:
-        value = int(code)
+        if isinstance(code, bool) or not float(code).is_integer():
+            return None
+        value = int(float(code))
     except (TypeError, ValueError, OverflowError):
         return None
     if value == 0:
@@ -806,17 +838,7 @@ def _dwd_catalog_coordinate(value: str, limit: int) -> float:
 def _parse_dwd_station_index(
     catalog_text: str, measurement_index: str, forecast_index: str | None = None
 ) -> list[DwdStation]:
-    """Build the current-measurement DWD station index.
-
-    v0.11.0 used the MOSMIX station catalogue and additionally intersected it
-    with the MOSMIX single-station forecast directory. That can hide a much
-    nearer real observation site. v0.11.1 instead reads DWD's synoptic station
-    list and filters only by stations that actually expose a current POI
-    ``*-BEOB.csv`` measurement. Forecasts are resolved independently.
-
-    The parser is header-driven because DWD has used slightly different column
-    names over time. A legacy MOSMIX-text fallback is kept for compatibility.
-    """
+    """Index DWD stations with current measurements."""
     measurement_ids = {
         station_id
         for href in _DWD_MEASUREMENT_HREF.findall(measurement_index)
@@ -942,7 +964,10 @@ async def _dwd_station_candidates(
             _get_bytes(session, _DWD_STATION_CATALOG),
             _get_text(session, _DWD_MEASUREMENT_INDEX),
         )
-        catalog_text = catalog_raw.decode("iso-8859-1", errors="replace")
+        try:
+            catalog_text = catalog_raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            catalog_text = catalog_raw.decode("iso-8859-1")
         stations = _parse_dwd_station_index(catalog_text, measurement_raw)
         if not stations:
             raise ValueError("DWD station index contains no usable stations")
@@ -981,7 +1006,10 @@ async def _resolve_dwd_station(
 
 def _dwd_current_condition(value: Any) -> str | None:
     try:
-        code = int(round(float(str(value).replace(",", "."))))
+        number = float(str(value).replace(",", "."))
+        if not number.is_integer():
+            return None
+        code = int(number)
     except (TypeError, ValueError, OverflowError):
         return None
     if code == 1:
@@ -1001,10 +1029,12 @@ def _dwd_current_condition(value: Any) -> str | None:
     if code in {14, 15, 16, 22, 23, 24, 25}:
         return "snowy"
     if code == 17:
+        return "ice-pellets"
+    if code in {29, 30}:
         return "hail"
     if code == 26:
         return "lightning"
-    if code in {27, 28, 29, 30}:
+    if code in {27, 28}:
         return "lightning-rainy"
     if code == 31:
         return "windy"
@@ -1013,8 +1043,10 @@ def _dwd_current_condition(value: Any) -> str | None:
 
 def _dwd_forecast_condition(value: Any) -> str | None:
     try:
-        code = int(round(float(value)))
-    except (TypeError, ValueError):
+        if isinstance(value, bool) or not float(value).is_integer():
+            return None
+        code = int(float(value))
+    except (TypeError, ValueError, OverflowError):
         return None
     if code == 0:
         return "sunny"
@@ -1132,12 +1164,8 @@ def _dwd_observation_is_fresh(
     stamp = _parse_dt(measurement.get("__observation_at"))
     if stamp is None or stamp.tzinfo is None:
         return False
-    now_utc = (now or dt_util.utcnow()).astimezone(timezone.utc)
-    stamp_utc = stamp.astimezone(timezone.utc)
-    return (
-        now_utc - _DWD_OBSERVATION_MAX_AGE <= stamp_utc
-        <= now_utc + timedelta(minutes=30)
-    )
+    return _fresh(stamp, _DWD_OBSERVATION_MAX_AGE, now or dt_util.utcnow())
+
 
 def _rh_from_temp_dewpoint(temp_c: float | None, dew_c: float | None) -> float | None:
     if temp_c is None or dew_c is None:
@@ -1693,9 +1721,7 @@ async def _fetch_dwd_station_weather(
     candidates, observations = results[3] if isinstance(results[3], tuple) else ([], [])
     forecast_payload = results[0] if isinstance(results[0], dict) else {}
     aq_result = results[1] if isinstance(results[1], tuple) else ({}, {}, None)
-    model_air_quality_values, model_air_quality_sources, outdoor_co2 = aq_result
     uba_result = results[2] if isinstance(results[2], tuple) else ({}, {})
-    uba_air_quality_values, uba_air_quality_sources = uba_result
     return await _compose_weather(location, state, candidates, observations,
         forecast_payload, aq_result, uba_result, _forecast_error_text(results[0]))
 
@@ -1730,61 +1756,52 @@ async def _compose_weather(location, state, candidates, observations,
     if not isinstance(current, dict):
         current = {}
 
-    def observation_number(key: str) -> tuple[float | None, dict[str, Any] | None]:
-        for station, distance, measurement in observations:
-            raw = measurement.get(key)
-            if raw is None:
-                continue
-            value = _as_float(raw.replace(",", "."))
-            if value is None:
-                continue
-            return value, _auto_source(
-                "dwd_station",
-                station_id=station.station_id,
-                station_name=station.name,
-                distance_km=round(distance, 3),
-                observation_at=measurement.get("__observation_at"),
-            )
-        return None, None
-
-    def observation_condition() -> tuple[str | None, dict[str, Any] | None]:
-        for station, distance, measurement in observations:
-            condition = _dwd_current_condition(measurement.get("present_weather"))
-            if condition:
-                return condition, _auto_source(
-                    "dwd_station",
-                    station_id=station.station_id,
-                    station_name=station.name,
-                    distance_km=round(distance, 3),
-                    observation_at=measurement.get("__observation_at"),
-                )
-        return None, None
+    # Discard stale individual station rows before choosing the model fallback.
+    observations = [item for item in observations if _fresh(
+        _parse_dt(item[2].get("__observation_at")), _DWD_OBSERVATION_MAX_AGE, now
+    )]
 
     measurement_sources: dict[str, dict[str, Any]] = {}
-    temperature, source = observation_number("dry_bulb_temperature_at_2_meter_above_ground")
-    if source:
-        measurement_sources["temperature"] = source
-    humidity, source = observation_number("relative_humidity")
-    if source:
-        measurement_sources["humidity"] = source
-    wind, source = observation_number(
-        "mean_wind_speed_during last_10_min_at_10_meters_above_ground"
-    )
-    if source:
-        measurement_sources["wind_speed"] = source
-    gust, source = observation_number("maximum_wind_speed_last_hour")
-    if source:
-        measurement_sources["wind_gust"] = source
-    precipitation, source = observation_number("precipitation_amount_last_hour")
-    if source:
-        measurement_sources["precipitation"] = source
-    condition, source = observation_condition()
-    if source:
-        measurement_sources["condition"] = source
+    station_fallback: dict[str, list[tuple[Any, dict]]] = {}
 
-    model_provider = "dwd_icon" if location.country in {None, "DE"} else "open_meteo"
+    def station_reading(field, column):
+        # Keep the original ranking independently per metric. An observation
+        # can expire between jobs while another already loaded row is fresh.
+        selected = None
+        for station, distance, measurement in observations:
+            raw = measurement.get(column)
+            if raw is None:
+                continue
+            if column == "present_weather":
+                value = _dwd_current_condition(raw)
+            else:
+                value = _as_float(str(raw).replace(",", "."))
+                lower, upper = _DWD_FIELDS[column]
+                if value is None or not lower <= value <= upper:
+                    continue
+            if value is None:
+                continue
+            source = _auto_source(
+                "dwd_station", station_id=station.station_id, station_name=station.name,
+                distance_km=round(distance, 3), observation_at=measurement.get("__observation_at"),
+            )
+            if selected is None:
+                selected = value
+                measurement_sources[field] = source
+            else:
+                station_fallback.setdefault(field, []).append((value, source))
+        return selected
+
+    temperature = station_reading("temperature", "dry_bulb_temperature_at_2_meter_above_ground")
+    humidity = station_reading("humidity", "relative_humidity")
+    wind = station_reading("wind_speed", "mean_wind_speed_during last_10_min_at_10_meters_above_ground")
+    gust = station_reading("wind_gust", "maximum_wind_speed_last_hour")
+    precipitation = station_reading("precipitation", "precipitation_amount_last_hour")
+    condition = station_reading("condition", "present_weather")
+
+    model_provider = "dwd_icon" if location.country == "DE" else "open_meteo"
     model_observed = _observation_time(current.get("time"), forecast_zone)
-    if current.get("time") is not None and (model_observed is None or not timedelta(minutes=-30) <= dt_util.utcnow() - model_observed < _DWD_OBSERVATION_MAX_AGE):
+    if current.get("time") is not None and not _fresh(model_observed, _DWD_OBSERVATION_MAX_AGE, now):
         current = {}
     current_limits = {"temperature_2m": (-90, 60), "relative_humidity_2m": (0, 100),
         "wind_speed_10m": (0, 400), "wind_gusts_10m": (0, 500), "precipitation": (0, 1000)}
@@ -1840,7 +1857,7 @@ async def _compose_weather(location, state, candidates, observations,
         available=bool(measurement_sources),
         safety_source_key=_safety_location_key("weather", location),
         timezone=str(forecast_payload.get("timezone") or "Europe/Berlin") if isinstance(forecast_payload, dict) else "Europe/Berlin",
-        country=location.country or "DE",
+        country=location.country,
         temperature=temperature,
         humidity=humidity,
         condition=condition,
@@ -1851,6 +1868,15 @@ async def _compose_weather(location, state, candidates, observations,
         station_id=primary[0].station_id if primary else None,
         station_name=primary[0].name if primary else None,
         station_distance_km=primary[1] if primary else None,
+        model_fallback={key: (value, dict(model_source)) for key, value in {
+            "temperature": _as_float(current.get("temperature_2m")),
+            "humidity": _as_float(current.get("relative_humidity_2m")),
+            "wind_speed": _as_float(current.get("wind_speed_10m")),
+            "wind_gust": _as_float(current.get("wind_gusts_10m")),
+            "precipitation": _as_float(current.get("precipitation")),
+            "condition": _open_meteo_condition(current.get("weather_code")),
+        }.items() if value is not None},
+        station_fallback=station_fallback,
         measurement_sources=measurement_sources,
         air_quality_values=air_quality_values,
         air_quality_sources=air_quality_sources,
@@ -1906,12 +1932,8 @@ async def _fetch_auto_weather(
     timezone_name = str(payload.get("timezone") or "") or None
     resolved_country = country or _TIMEZONE_COUNTRY.get(str(timezone_name or ""))
 
-    # A mobile tracker intentionally has no static country hint.  Resolve its
-    # country from Open-Meteo's coordinate timezone first and, when that puts
-    # the effective location in Germany, immediately switch the same refresh to
-    # the DWD ICON endpoint.  Otherwise a German camper would stay on the
-    # generic worldwide model forever simply because hass.config.country still
-    # belongs to the stationary Home location.
+    # For mobile locations use the coordinate timezone to select DWD ICON in
+    # Germany immediately, independently of the home installation's country.
     if country is None and resolved_country == "DE":
         if state is not None:
             try:
@@ -1995,6 +2017,7 @@ async def _retry_hourly_forecast(
     # Clear before yielding: simultaneous timer/source callbacks cannot launch
     # the same retry twice. The outside coordinator also serializes refreshes.
     state.forecast_retry_at = None
+    original_location = state.location_key
     try:
         payload = await _get_json(
             session, _OPEN_METEO_DWD if country == "DE" else _OPEN_METEO_FORECAST,
@@ -2016,9 +2039,11 @@ async def _retry_hourly_forecast(
             forecast_zone = await _async_forecast_timezone(payload.get("timezone"))
             points = _normalize_open_meteo_hourly(payload, zone=forecast_zone)
     except Exception as exc:  # noqa: BLE001 - optional forecast must not break live advice
-        _record_forecast_result(state, [], dt_util.utcnow(), _forecast_error_text(exc), title)
+        if state.location_key == original_location:
+            _record_forecast_result(state, [], dt_util.utcnow(), _forecast_error_text(exc), title)
     else:
-        _record_forecast_result(state, points, dt_util.utcnow(), None, title)
+        if state.location_key == original_location:
+            _record_forecast_result(state, points, dt_util.utcnow(), None, title)
 
 
 def _point_in_ring(lat: float, lon: float, ring: list[Any], *, geojson: bool) -> bool:
@@ -2065,6 +2090,61 @@ def _point_in_polygon(lat: float, lon: float, rings: Any, *, geojson: bool) -> b
         for hole in rings[1:]
         if isinstance(hole, list)
     )
+
+
+def _nina_contains(obj, lat, lon):
+    """Distinguish malformed areas from proven non-coverage, in the executor."""
+    if not isinstance(obj, dict):
+        return None
+    kind = obj.get("type")
+    if kind == "Feature":
+        return _nina_contains(obj.get("geometry"), lat, lon)
+    if kind in {"FeatureCollection", "GeometryCollection", "MultiPolygon"}:
+        items = obj.get({"FeatureCollection": "features", "GeometryCollection": "geometries",
+                         "MultiPolygon": "coordinates"}[kind])
+        if not isinstance(items, list) or not items:
+            return None
+        uncertain = False
+        for item in items:
+            if kind == "MultiPolygon":
+                item = {"type": "Polygon", "coordinates": item}
+            result = _nina_contains(item, lat, lon)
+            if result is True:
+                return True
+            uncertain |= result is None
+        return None if uncertain else False
+    rings = obj.get("coordinates")
+    if kind != "Polygon" or not isinstance(rings, list) or not rings:
+        return None
+    checked = []
+    for ring in rings:
+        if not isinstance(ring, list):
+            return None
+        points = []
+        for point in ring:
+            if not isinstance(point, (list, tuple)) or len(point) < 2:
+                return None
+            x, y = point[:2]
+            if (type(x) not in (int, float) or type(y) not in (int, float)
+                    or not -180 <= x <= 180 or not -90 <= y <= 90):
+                return None
+            if not points or points[-1] != (x, y):
+                points.append((x, y))
+        if not simple_ring(points):
+            return None
+        if checked:
+            from .cap_geometry import rings_intersect
+            x, y = points[0]
+            if not _point_in_ring(y, x, checked[0], geojson=True):
+                return None
+            for i, other in enumerate(checked):
+                if rings_intersect(other, points):
+                    return None
+                if i and (_point_in_ring(y, x, other, geojson=True) or
+                          _point_in_ring(other[0][1], other[0][0], points, geojson=True)):
+                    return None
+        checked.append(points)
+    return _geojson_contains_point(obj, lat, lon)
 
 
 def _geojson_contains_point(obj: Any, lat: float, lon: float) -> bool:
@@ -2357,7 +2437,7 @@ async def _nina_regional_candidates(
     session: aiohttp.ClientSession,
     location: EffectiveLocation,
     state: AutoProviderState,
-) -> tuple[str, dict[str, tuple[str, str, Any]]] | None:
+) -> tuple[str, dict] | tuple[str, dict, bool] | None:
     arses = await _resolve_nina_region_arses(hass, session, location, state)
     if not arses:
         return None
@@ -2371,10 +2451,12 @@ async def _nina_regional_candidates(
     if any(not isinstance(response, list) for response in responses):
         raise ValueError("NINA regional dashboard unavailable")
     candidates: dict[str, tuple[str, str, Any]] = {}
+    invalid = False
     for response in responses:
         assert isinstance(response, list)
         for item in response:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+                invalid = True
                 continue
             identifier = str(item.get("id") or "").strip()
             payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
@@ -2384,7 +2466,7 @@ async def _nina_regional_candidates(
             source = _nina_source_from_item(item)
             version = str(payload.get("version") or item.get("version") or "")
             candidates[identifier] = (source, version, item)
-    return arses[0], candidates
+    return (arses[0], candidates, True) if invalid else (arses[0], candidates)
 
 
 async def _nina_nationwide_candidates(
@@ -2406,7 +2488,8 @@ async def _nina_nationwide_candidates(
         if not isinstance(response, list):
             continue
         for item in response:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+                source_availability[f"nina_auto_{source}"] = False
                 continue
             identifier = str(item.get("id") or "").strip()
             if identifier:
@@ -2469,14 +2552,18 @@ def _nina_record(
         area_altitude=altitude, area_ceiling=ceiling,
         area_restriction_unknown=len(bounds) > 1 and any(lo is not None or hi is not None for lo, hi in bounds),
         evidence_at=observed_at or dt_util.utcnow(),
-        issued_at=_parse_dt(detail.get("sent") or info.get("sent")),
+        issued_at=_cap_time(detail.get("sent") or info.get("sent")),
         sender=str(detail.get("sender") or info.get("sender") or "").strip(),
         language=str(info.get("language") or ""),
     )
     blocks = _cap_json_infos(detail)
+    if not blocks and "info" not in detail and any(k in detail for k in ("parameter", "parameters", "instructionCode")):
+        blocks = _cap_json_infos({"info": detail})
     if lat is not None and lon is not None:
         signatures = {_cap_geographic_signature(block) for block in blocks}
-        same_footprint = len(signatures) == 1 and None not in signatures
+        same_footprint = (len(signatures) == 1 and None not in signatures
+                          or geometry_verified and len(blocks) > 1 and _shared_mowas_order(blocks, record))
+        partitioned = len(blocks) > 1 and any(b.data.get("area") for b in blocks)
         located = []
         for block in blocks:
             area = _cap_info_area_element(block)
@@ -2487,8 +2574,14 @@ def _nina_record(
                     # NINA's independently point-checked GeoJSON is proof for
                     # a single info or identical typed footprints. It cannot
                     # assign differing CAP subregions to the user's window.
-                    matched = True if geometry_verified and (len(blocks) == 1 or same_footprint) else None
+                    malformed_shape = source == "mowas" and any(
+                        node.tag in {"polygon", "circle"} for node in area.iter()
+                    )
+                    matched = True if (not malformed_shape and geometry_verified
+                                       and (len(blocks) == 1 or same_footprint)) else None
                 block = _cap_with_area(block, matched)
+            elif partitioned:
+                block = _cap_with_area(block, None)
             located.append(block)
         blocks = tuple(located)
     return _attach_cap_infos(record, blocks, preferred_language="de", now=dt_util.utcnow())
@@ -2524,16 +2617,7 @@ async def _fetch_nina_warnings(
     location: EffectiveLocation,
     state: AutoProviderState,
 ) -> AutoWarningData:
-    """Fetch Germany warnings for the actual location, then verify geometry.
-
-    v0.11.1 downloaded all six nationwide map lists and resolved every active
-    German warning before it could know whether the warning covered the user.
-    v0.11.2 first maps the coordinate to a district ARS and uses NINA's official
-    ``dashboard/{ARS}.json`` endpoint as a regional candidate filter. Warning
-    GeoJSON remains the final authority, so district borders or broad district
-    matches cannot create a false local warning. If regional resolution itself
-    is unavailable, the former nationwide path remains as a safe fallback.
-    """
+    """Verify NINA warnings against the current position and the latest CAP evidence."""
     now = dt_util.utcnow()
     region_ars: str | None = None
     candidates: dict[str, tuple[str, str, Any]]
@@ -2546,8 +2630,8 @@ async def _fetch_nina_warnings(
         regional = None
 
     if regional is not None:
-        region_ars, candidates = regional
-        source_availability = {"nina_auto_dashboard": True}
+        region_ars, candidates = regional[:2]
+        source_availability = {"nina_auto_dashboard": len(regional) == 2}
         for source, _version, _item in candidates.values():
             source_availability[f"nina_auto_{source}"] = True
     else:
@@ -2557,6 +2641,36 @@ async def _fetch_nina_warnings(
     inspected = False
     detail_limit = asyncio.Semaphore(8)
     geometry_limit = hass.data.setdefault(DOMAIN, {}).setdefault("nina_geometry_limit", asyncio.Semaphore(2))
+
+    def _usable_nina_info(info, message_type):
+        """Reject malformed CAP content before considering it as a cancellation."""
+        if not isinstance(info, dict):
+            return False
+        if str(info.get("msgType", message_type)).strip().lower() not in ("alert", "update", "cancel"):
+            return False
+        texts = ("event", "headline", "description", "instruction")
+        if any(k in info and not isinstance(info[k], str) for k in texts):
+            return False
+        for name in ("eventCode", "parameter", "area"):
+            if name not in info:
+                continue
+            values = info[name] if isinstance(info[name], list) else [info[name]]
+            if not all(isinstance(item, dict) for item in values):
+                return False
+            if name != "area" and not all(
+                isinstance(item.get("valueName"), str) and item["valueName"].strip()
+                and isinstance(item.get("value"), str) and item["value"].strip()
+                for item in values
+            ):
+                return False
+        return (message_type == "cancel" or any(info.get(k, "").strip() for k in texts)
+                or bool(info.get("eventCode")))
+
+    accepted = {}
+    previous_records = {
+        (item.provider_domain, item.warning_id): item
+        for item in getattr(getattr(state, "warning", None), "warnings", ())
+    }
 
     async def resolve(
         identifier: str, source: str, version: str
@@ -2575,10 +2689,28 @@ async def _fetch_nina_warnings(
                 )
             detail = detail_result if isinstance(detail_result, dict) else None
             geometry = None if isinstance(geometry_result, Exception) else geometry_result
-            if detail is not None and isinstance(geometry, dict):
-                state.nina_cache[cache_key] = (now, detail, geometry)
 
         source_key = f"nina_auto_{source}"
+        identity = (source_key, identifier)
+        previous = previous_records.get(identity)
+        evidence_at = now
+        replay = False
+        # A position update invalidates the match, not the CAP revision.
+        if previous is None and (prior := getattr(state, "nina_latest", {}).get(identity)):
+            old_key, known = prior
+            saved = state.nina_cache.get(old_key)
+            sent = _cap_time(detail.get("sent")) if detail else None
+            if (saved and known.issued_at and _fresh(known.evidence_at, timedelta(hours=1), now)
+                    and (not known.expires or known.expires > now)
+                    and (not sent or sent < known.issued_at or sent > now
+                         or (known.sender and detail.get("sender") != known.sender)
+                         or (sent == known.issued_at and (detail != saved[1] or geometry != saved[2])))):
+                if cache_key != old_key:
+                    state.nina_cache.pop(cache_key, None)
+                cache_key, cached = old_key, saved
+                detail, geometry = saved[1:]
+                evidence_at = known.evidence_at
+                replay = True
         if not isinstance(geometry, dict) or geometry.get("type") not in {
             "Feature", "FeatureCollection", "GeometryCollection", "Polygon", "MultiPolygon"
         }:
@@ -2587,18 +2719,47 @@ async def _fetch_nina_warnings(
         # The regional dashboard deliberately only narrows candidates. Exact
         # point-in-warning-polygon remains mandatory for every source.
         async with geometry_limit:
-            if not await hass.async_add_executor_job(
-                _geojson_contains_point, geometry, location.latitude, location.longitude
-            ):
-                return None
-            if detail is None:
+            inside = await hass.async_add_executor_job(
+                _nina_contains, geometry, location.latitude, location.longitude
+            )
+            if inside is None:
                 source_availability[source_key] = False
                 return None
-            if str(detail.get("status") or "Actual").lower() != "actual":
+            if replay and inside:
+                source_availability[source_key] = False
+            # A different footprint alone cannot date a revision of a known
+            # warning. A previously unrelated polygon outside remains harmless.
+            if not detail:
+                if inside or previous is not None:
+                    source_availability[source_key] = False
+                return None
+
+            def uncertain():
+                state.nina_cache.pop(cache_key, None)
+                source_availability[source_key] = False
+
+            if (detail.get("identifier", identifier) != identifier
+                    or (previous and previous.issued_at and not detail.get("identifier"))):
+                uncertain()
+                return None
+            status = str(detail.get("status", "Actual")).strip().lower()
+            if status in {"test", "exercise", "draft", "system"}:
+                if previous is not None:
+                    uncertain()
                 return None
             infos = detail.get("info")
-            infos = infos if isinstance(infos, list) else [infos]
-            if not inspected and any(isinstance(i, dict) and i.get("area") for i in infos):
+            infos = infos if isinstance(infos, list) else [infos] if infos is not None else []
+            message_type = str(detail.get("msgType", "Alert")).strip().lower()
+            if (status != "actual"
+                    or any(name in detail and not isinstance(detail[name], str)
+                           for name in ("event", "headline", "description", "instruction"))
+                    or message_type not in {"alert", "update", "cancel"}
+                    or (not infos and message_type != "cancel") or not all(_usable_nina_info(i, message_type) for i in infos)):
+                state.nina_cache.pop(cache_key, None)
+                if inside or previous is not None:
+                    source_availability[source_key] = False
+                return None
+            if inside and not inspected and any(isinstance(i, dict) and i.get("area") for i in infos):
                 # The NINA dashboard itself needs no European map. Inspect an
                 # existing copy once, only for local messages with CAP areas.
                 async with region_check:
@@ -2606,10 +2767,36 @@ async def _fetch_nina_warnings(
                         await read_regions(hass)
                         inspected = True
             try:
-                return await hass.async_add_executor_job(regional_job(hass, partial(
-                    _nina_record, identifier, detail, source=source, observed_at=now,
-                    lat=location.latitude, lon=location.longitude, geometry_verified=True,
+                record = await hass.async_add_executor_job(regional_job(hass, partial(
+                    _nina_record, identifier, detail, source=source, observed_at=evidence_at,
+                    lat=location.latitude if inside else None, lon=location.longitude if inside else None,
+                    geometry_verified=inside,
                 )))
+                # Dashboard versions are opaque. Recheck CAP chronology even
+                # for cached details and before accepting a changed footprint.
+                if record.issued_at and record.issued_at > now:
+                    uncertain()
+                    return None
+                if previous is not None:
+                    prior = state.nina_latest.get(identity)
+                    saved = state.nina_cache.get(prior[0]) if prior else None
+                    if (saved and previous.issued_at and record.issued_at == previous.issued_at
+                            and geometry != saved[2]):
+                        uncertain()
+                        return None
+                    if ((previous.issued_at and record.issued_at == previous.issued_at
+                            and (record.instruction, record.msg_type) != (previous.instruction, previous.msg_type))
+                            or (previous.issued_at and (not record.issued_at or record.issued_at < previous.issued_at))
+                            or (previous.sender and previous.sender != record.sender)
+                            or (message_type != "cancel" and previous.instruction
+                                and not (record.instruction or record.description or record.headline))):
+                        uncertain()
+                        return None
+                if not replay and (not cached or not _fresh(cached[0], timedelta(minutes=30), now)):
+                    state.nina_cache[cache_key] = (now, detail, geometry)
+                # A confirmed smaller footprint also supersedes earlier revisions.
+                accepted[identity] = (cache_key, record)
+                return record if inside else None
             except (ValueError, TypeError):
                 source_availability[source_key] = False
                 return None
@@ -2623,6 +2810,16 @@ async def _fetch_nina_warnings(
     )
     warnings = [item for item in records if isinstance(item, AutoWarningRecord)]
 
+    state.nina_unresolved = {
+        (f"nina_auto_{source}", identifier)
+        for identifier, (source, _, _) in candidates.items()
+    } - accepted.keys()
+    for identity, prior in getattr(state, "nina_latest", {}).items():
+        if (identity not in accepted and source_availability.get(identity[0]) is False
+                and _fresh(prior[1].evidence_at, timedelta(hours=1), now)):
+            accepted[identity] = prior
+    state.nina_latest = accepted
+
     # Cache revisions are location-independent (detail + geometry). Keep them
     # briefly across camper movement instead of redownloading the same warning
     # every time the accepted GPS position changes.
@@ -2632,6 +2829,9 @@ async def _fetch_nina_warnings(
         if _fresh(value[0], timedelta(hours=2), now)
     }
     record_errors = any(isinstance(item, Exception) for item in records)
+    if record_errors or source_availability.get("nina_auto_dashboard") is False:
+        for domain in ("mowas", "katwarn", "biwapp", "dwd", "lhp", "police"):
+            source_availability[f"nina_auto_{domain}"] = False
     all_available = all(source_availability.values()) if source_availability else True
     active_sources = sorted({item.provider_domain for item in warnings})
     return AutoWarningData(

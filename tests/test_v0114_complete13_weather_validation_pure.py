@@ -1,4 +1,4 @@
-"""v0.11.4 COMPLETE(13): fail-closed weather sensor clearing and truthful provenance."""
+"""fail-closed weather sensor clearing and truthful provenance."""
 from __future__ import annotations
 
 from datetime import timedelta

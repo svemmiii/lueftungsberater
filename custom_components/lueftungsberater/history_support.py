@@ -1,8 +1,4 @@
-"""Opt-in, Recorder-friendly room measurements for the history dashboard card.
-
-A Lovelace card is not a permanent background task. Activation is persisted on
-Home Assistant's side, and coordinator-backed sensor entities survive restarts.
-"""
+"""Manage opt-in Recorder helpers for room history."""
 from __future__ import annotations
 
 import math
@@ -19,6 +15,30 @@ from .providers import AIR_QUALITY_LIMITS
 from .language_packs import message
 
 _LOGGER = logging.getLogger(__name__)
+
+_OUTDOOR_OPTIONS = {
+    "temp_out": "outdoor_temperature", "humidity_out": "outdoor_humidity",
+    "wind_out": "outdoor_wind_speed", "gust_out": "outdoor_wind_gust",
+    **{f"{name}_out": f"outdoor_{name}" for name in ("co2", "o3", "no2", "pm25", "pm10", "voc")},
+}
+
+
+def outdoor_assignments(data):
+    manual = data.get("manual_outdoor") or data
+    return {key: manual.get(option) for key, option in _OUTDOOR_OPTIONS.items()}
+
+
+def history_cutoffs(previous, current, cutoffs, when):
+    """Do not attribute readings from before a sensor was assigned."""
+    result = dict(cutoffs)
+    for key, source in current.items():
+        if source != previous.get(key):
+            if source:
+                result[key] = int(when.timestamp() * 1000)
+            else:
+                result.pop(key, None)
+    return result
+
 
 # UI-facing keys are deliberately an allowlist, never arbitrary state paths.
 # (label, unit, room-advisor attribute, source-advisor attribute)
@@ -264,9 +284,7 @@ def configured_metrics(attrs: dict, states=None, language="en") -> list[dict[str
 
 
 def history_sensor_unique_id(room_id: str, metric: str) -> str:
-    # COMPLETE(14)'s surface RH mirror copied the °C source into a %-labelled
-    # sensor. Avoid reusing its potentially corrupted Recorder history after
-    # fixing the data source; all other established helper IDs remain stable.
+    # Avoid reusing legacy surface-RH history recorded in degrees Celsius.
     suffix = "_v2" if metric == "surface_humidity" else ""
     return f"{room_id}_history_{metric}{suffix}"
 
@@ -276,14 +294,7 @@ def history_data(hass, entry_id: str) -> dict[str, list[str]]:
 
 
 async def async_save_history_confirmed(hass, store: Store, settings: dict[str, list[str]]) -> None:
-    """Commit opt-ins only after verifying the durable HA storage contents.
-
-    Home Assistant's Store.async_save catches some WriteError failures internally.
-    Store.async_load on the *same* object can also return pending, unsaved data,
-    so neither a successful await nor reloading that object is a disk commit.
-    A new Store with the same key has no pending data; HA's store manager cache
-    was invalidated by the save and it must load the actual persisted data.
-    """
+    """Verify persisted history selections before committing them in memory."""
     await store.async_save(settings)
     try:
         persisted = await Store(hass, 1, store.key).async_load()
@@ -386,6 +397,10 @@ async def async_load_history(hass, entry) -> dict[str, list[str]]:
     current.clear()
     current.update(clean)
     hass.data[DOMAIN].setdefault("history_stores", {})[entry.entry_id] = store
+    if getattr(entry, "modified_at", None):
+        from .history_bindings import async_load_bindings
+
+        await async_load_bindings(hass, entry)
     return clean
 
 

@@ -1,9 +1,4 @@
-"""Optional long-term surface-moisture context for Lüftungsassistent.
-
-The tracker deliberately stores only the advisor's derived local surface-risk
-intervals. It is never created for remote/Tailscale entries and it never tries
-to infer a surface temperature when no dedicated sensor is configured.
-"""
+"""Track surface moisture and sustained mould risk."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta

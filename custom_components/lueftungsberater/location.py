@@ -1,10 +1,4 @@
-"""Effective location for stationary and mobile Lüftungsassistent installs.
-
-Home Assistant remains the source of truth. Stationary installs read the live
-core latitude/longitude; an explicit zone or a mobile device_tracker may be used
-as the effective location. No coordinates are copied into ConfigEntry data, so
-moving Home, a zone or a tracker takes effect without reconfiguration.
-"""
+"""Resolve stationary and mobile positions."""
 from __future__ import annotations
 
 from dataclasses import dataclass

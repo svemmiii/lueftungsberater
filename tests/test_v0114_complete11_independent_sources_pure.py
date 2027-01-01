@@ -1,4 +1,4 @@
-"""COMPLETE(11): actual manual NINA slots, weather source, independent resolution."""
+"""actual manual NINA slots, weather source, independent resolution."""
 from __future__ import annotations
 
 import asyncio
@@ -252,7 +252,7 @@ def test_upgrade_from_shared_manual_slot_does_not_cancel_second_offline_warning(
     clock, apply, disk, volatile, states, hass, entry, evaluate = _setup_manual()
     _apply(apply, hass, entry, evaluate())
     stored = disk["channels"]["warning"]
-    # Simulate COMPLETE(10): both warning records referred to strongest slot
+    # Simulate both warning records referred to strongest slot
     # and had no per-warning 'entity' metadata.
     for component in stored["warning_records"]:
         component.pop("entity", None)

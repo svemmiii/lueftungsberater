@@ -1,11 +1,4 @@
-"""Device-registry representation of transient remote room topology.
-
-Remote/Tailscale measurements remain snapshots in memory only: no mirrored
-entities, recorder rows or measurement history are created on the receiving
-Home Assistant. The registry contains only one lightweight device card per
-remote room so users can still see the connected topology without the former
-extra Remote-HA -> Lüftungsassistent hierarchy.
-"""
+"""Keep HA devices in sync with shared remote rooms."""
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry

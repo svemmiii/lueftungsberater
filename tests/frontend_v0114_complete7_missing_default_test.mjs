@@ -23,7 +23,7 @@ const standard=html();
 assert.match(standard, /Temperatur:.*?class="lb-missing".*?Nicht verfügbar innen.*?11[.,]5\s*°C außen/s);
 assert.match(standard, /Luftfeuchte:.*?class="lb-missing".*?Nicht verfügbar innen.*?69[.,]0\s*% außen/s);
 assert.match(standard, /PM2[,.]5:.*?lb-missing.*?Nicht verfügbar innen/s);
-assert.match(standard, /text-decoration-style: dotted/);
+assert.match(standard, /text-decoration-style: dashed/);
 assert.match(standard, /sensor\.indoor_temp/);
 assert.match(standard, /sensor\.indoor_humidity/);
 // A missing attribute without an explicitly configured source is NOT missing sensor.

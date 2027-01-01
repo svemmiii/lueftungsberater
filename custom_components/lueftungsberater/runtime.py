@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .air_sensors import (
+    compatible_gas,
     QUALITY_RANK as LOCAL_AQ_RANK,
     classify_absolute,
     classify_relative_context,
@@ -57,7 +58,11 @@ from .const import (
     DEFAULT_TARGET_TEMP,
     WARNING_SOURCE_NONE,
 )
-from .engine import co2_outdoor_context, co2_status, evaluate_room, surface_relative_humidity
+from .engine import (
+    CO2_GOOD_UPPER_PPM, RH_GOOD_LOWER, RH_GOOD_UPPER,
+    co2_outdoor_context, co2_status, evaluate_room, indoor_air_need, surface_relative_humidity,
+    surface_mold_risk, temperature_need_applicable,
+)
 from .models import RoomInput, VentilationResult
 from .mold import get_mold_tracker
 from .night import evaluate_night_ventilation
@@ -78,6 +83,11 @@ class RoomSnapshot:
     weather: WeatherAssessment
     warnings: WarningAssessment
     inputs: RoomInput | None = field(default=None, compare=False, repr=False)
+    evidence: dict = field(default_factory=dict, compare=False, repr=False)
+    reversals: dict = field(default_factory=dict, compare=False, repr=False)
+    air_triggers: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    air_recovered: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    recovery_contradicted: bool = field(default=False, compare=False, repr=False)
 
 
 def _finite_number(value: Any) -> float | None:
@@ -231,7 +241,10 @@ def room_co2_value(
     tracker = get_co2_tracker(hass, entry, subentry)
     if tracker is not None:
         return _plausible_co2(tracker.current_value)
-    return _plausible_co2(_number(hass, subentry.data.get(CONF_CO2)))
+    source = subentry.data.get(CONF_CO2)
+    if not source or not compatible_gas(hass.states.get(source), "co2"):
+        return None
+    return _plausible_co2(_number(hass, source))
 
 
 def room_co2_data_status(
@@ -248,7 +261,7 @@ def room_co2_data_status(
         if not subentry.data.get(CONF_CO2)
         else (
             "current"
-            if _plausible_co2(_number(hass, subentry.data.get(CONF_CO2))) is not None
+            if room_co2_value(hass, entry, subentry) is not None
             else "unavailable"
         )
     )
@@ -267,10 +280,10 @@ def _text(hass: HomeAssistant, entity_id: str | None) -> str | None:
     return state.state
 
 
-def target_temperature(
+def _target_reading(
     hass: HomeAssistant,
     subentry: ConfigSubentry,
-) -> float:
+) -> tuple[float, str | None]:
     """Return a plausible personal target in Celsius.
 
     The advisor itself deliberately supports a 5..35 °C comfort target. A
@@ -285,19 +298,23 @@ def target_temperature(
 
     if climate_id:
         climate_state = hass.states.get(climate_id)
-        if climate_state:
+        if climate_state and climate_state.state not in {"unknown", "unavailable", "none", ""}:
             unit = climate_state.attributes.get("temperature_unit")
             converted = _to_celsius(climate_state.attributes.get("temperature"), unit)
             min_temp = _to_celsius(climate_state.attributes.get("min_temp"), unit)
             max_temp = _to_celsius(climate_state.attributes.get("max_temp"), unit)
             if converted is not None and 5.0 <= converted <= 35.0:
                 if min_temp is not None and converted < min_temp:
-                    return fallback
+                    return fallback, None
                 if max_temp is not None and converted > max_temp:
-                    return fallback
-                return converted
+                    return fallback, None
+                return converted, climate_id
 
-    return fallback
+    return fallback, None
+
+
+def target_temperature(hass: HomeAssistant, subentry: ConfigSubentry) -> float:
+    return _target_reading(hass, subentry)[0]
 
 
 def room_co2_window_values(
@@ -372,11 +389,13 @@ def _indoor_air_quality_values(
     hass: HomeAssistant,
     entry: ConfigEntry,
     subentry: ConfigSubentry,
+    paused_particles: tuple[str, ...] = (),
+    grades: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Normalize optional room-air sensors without inventing missing values."""
     readings = {
-        "pm2_5": concentration_ugm3(hass, subentry.data.get(CONF_INDOOR_PM25)),
-        "pm10": concentration_ugm3(hass, subentry.data.get(CONF_INDOOR_PM10)),
+        "pm2_5": concentration_ugm3(hass, subentry.data.get(CONF_INDOOR_PM25), kind="pm25"),
+        "pm10": concentration_ugm3(hass, subentry.data.get(CONF_INDOOR_PM10), kind="pm10"),
         "formaldehyde": formaldehyde_mgm3(
             hass, subentry.data.get(CONF_INDOOR_FORMALDEHYDE)
         ),
@@ -449,7 +468,13 @@ def _indoor_air_quality_values(
             if quality != "unknown":
                 classified[kind] = (quality, value)
 
+    if grades is not None:
+        grades.update((key, result[0]) for key, result in classified.items())
     quality, pollutant, value = worst_quality(classified)
+    if pollutant in paused_particles and quality != "very_poor":
+        alternative = worst_quality({k: v for k, v in classified.items() if k not in paused_particles})
+        if alternative[0] in {"moderate", "poor", "very_poor"}:
+            quality, pollutant, value = alternative
     context = contexts.get(pollutant)
     main_reading = readings.get(pollutant) if pollutant else None
     return {
@@ -486,7 +511,7 @@ def outdoor_co2_reading(hass, entry, weather):
     """Return the chosen ppm value and its matching source as one decision."""
     local = _manual_outdoor_entity(entry, CONF_OUTDOOR_CO2)
     value = state_number(hass, local, minimum=250.0, maximum=1_000_000.0).value
-    if value is not None:
+    if value is not None and compatible_gas(hass.states.get(local), "co2"):
         return value, local
     model = _plausible_co2(getattr(weather, "outdoor_co2_ppm", None))
     return model, getattr(weather, "outdoor_co2_source", None) if model is not None else None
@@ -497,12 +522,15 @@ def _room_values(
     entry: ConfigEntry,
     subentry: ConfigSubentry,
     weather: WeatherAssessment,
+    paused_particles: tuple[str, ...] = (),
+    grades: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     tracker = get_tracker(hass, entry, subentry)
     windows = subentry.data.get(CONF_WINDOWS, []) or []
     has_windows = bool(windows)
     co2_ppm, window_open = room_co2_window_values(hass, entry, subentry)
     outdoor_co2, outdoor_source = outdoor_co2_reading(hass, entry, weather)
+    target, target_source = _target_reading(hass, subentry)
 
     values = {
         # All temperatures exposed by this snapshot are Celsius. The frontend
@@ -511,7 +539,8 @@ def _room_values(
             hass, subentry.data.get(CONF_INDOOR_TEMP)
         ),
         "temperature_outside": weather_temperature_celsius(hass, weather),
-        "target_temperature": target_temperature(hass, subentry),
+        "target_temperature": target,
+        "source_target_temperature": target_source,
         "humidity_inside": _plausible_humidity(
             _number(hass, subentry.data.get(CONF_INDOOR_HUMIDITY))
         ),
@@ -579,7 +608,13 @@ def _room_values(
         "night_ventilation_key": None,
         "night_ventilation_args": {},
     }
-    values.update(_indoor_air_quality_values(hass, entry, subentry))
+    fallback = list(getattr(weather, "local_fallbacks", ()))
+    local = _manual_outdoor_entity(entry, CONF_OUTDOOR_CO2)
+    if local and outdoor_co2 is not None and local != outdoor_source:
+        fallback.append("co2_out")
+    if fallback:
+        values["outside_fallback"] = fallback
+    values.update(_indoor_air_quality_values(hass, entry, subentry, paused_particles, grades))
     return values
 
 
@@ -618,13 +653,8 @@ def room_source_entities(
         val = subentry.data.get(key)
         if isinstance(val, str) and val:
             entities.add(val)
-    # Window contacts are deliberately *not* registered here. The
-    # RoomAiringTracker owns those state-change events and dispatches only after
-    # it has updated ``open_since`` / ``last_confirmed_airing``. Listening to
-    # the same contact directly in the room coordinator can publish a transient
-    # snapshot with ``window_open=False`` but the old hours-since-airing value
-    # before the tracker confirms the just-finished >=5 minute session. That
-    # creates the exact UI flicker "you can close" -> close -> "air again".
+    # RoomAiringTracker dispatches after updating the session. A second contact
+    # listener could publish a closed window before the completed airing is recorded.
     return entities
 
 
@@ -865,9 +895,11 @@ def build_room_snapshot(
     humidity_peak_recovery: bool = False,
     temperature_session_exhausted: bool = False,
     particulate_session_exhausted: bool = False,
+    paused_particles: tuple[str, ...] = (),
     indoor_air_disarmed: bool = False,
     co2_high_load: bool = False,
     co2_trend_ppm_per_min: float | None = None,
+    co2_high_band: bool | None = None,
     co2_minutes_to_2000: float | None = None,
     night_temperature_already_active: bool = False,
     routine_suppressed: bool = False,
@@ -879,7 +911,10 @@ def build_room_snapshot(
     warnings = warnings or warning_assessment(hass, entry)
     air_tracker = get_air_quality_tracker(hass, entry)
     _apply_local_outdoor_index_context(air_tracker, weather)
-    values = _room_values(hass, entry, subentry, weather)
+    grades = {}
+    values = _room_values(hass, entry, subentry, weather, paused_particles, grades)
+    if paused_particles:
+        particulate_session_exhausted = values.get("indoor_air_quality_pollutant") in paused_particles
 
     if air_tracker is not None and weather.air_quality_values:
         air_context = air_tracker.context(
@@ -965,13 +1000,47 @@ def build_room_snapshot(
     weather_reason_args = dict(warning_context["weather_reason_args"])
     weather_original_reason = warning_context["weather_original_reason"]
 
+    snapshot = RoomSnapshot(None, values, weather, warnings)
+    if grades:
+        snapshot.air_triggers = tuple(
+            kind for kind, grade in grades.items()
+            if indoor_air_need(
+                grade, kind, disarmed=indoor_air_disarmed,
+                paused=kind in paused_particles if paused_particles else particulate_session_exhausted,
+            )
+        )
+        snapshot.air_recovered = tuple(k for k, v in grades.items() if v in {"good", "very_good"})
+
     if None in (ti, hi, ta, ha):
+        # A fresh reading can disprove a recorded recovery even when the
+        # remaining measurements are insufficient for a new recommendation.
+        ppm = values["co2_ppm"]
+        snapshot.recovery_contradicted = surface_mold_risk(
+            surface_rh, previous_mode or "", previous_need or ""
+        ) or (
+            values["co2_data_status"] == "current" and ppm is not None
+            and ppm >= CO2_GOOD_UPPER_PPM
+            and (co2_rearm_threshold is None or ppm >= co2_rearm_threshold)
+        ) or (hi is not None and (
+            hi < RH_GOOD_LOWER or hi >= 75
+            or (hi >= RH_GOOD_UPPER and not humidity_disarmed and not humidity_peak_recovery)
+        )) or (
+            ti is not None and ta is not None
+            and temperature_need_applicable(
+                ti=ti,
+                ta=ta,
+                target=values["target_temperature"],
+                previous_mode=previous_mode or "",
+                previous_need=previous_need or "",
+                has_window_contacts=bool(values.get("has_window_contacts")),
+            )
+        )
         # Hard official/weather protection is independent of comfort sensors.
         # Missing temperature/humidity makes the normal ventilation model
         # incomplete, but it must never turn an already-known close-window
         # instruction into safety_lock=False.
-        safety_result = _incomplete_data_safety_result(values, warning_context)
-        return RoomSnapshot(safety_result, values, weather, warnings)
+        snapshot.result = _incomplete_data_safety_result(values, warning_context)
+        return snapshot
 
     legacy_rain_now = _is_on(hass, entry.data.get(CONF_RAIN_NOW))
     legacy_rain_soon = _is_on(hass, entry.data.get(CONF_RAIN_SOON))
@@ -1055,6 +1124,7 @@ def build_room_snapshot(
         temperature_session_exhausted=temperature_session_exhausted,
         particulate_session_exhausted=particulate_session_exhausted,
         indoor_air_disarmed=indoor_air_disarmed,
+        co2_high_band=co2_high_band,
         co2_high_load=co2_high_load,
         co2_trend_ppm_per_min=co2_trend_ppm_per_min,
         co2_minutes_to_2000=co2_minutes_to_2000,
@@ -1102,8 +1172,11 @@ def build_room_snapshot(
     # Internal coordinator metadata only; sensor.py deliberately does not expose
     # this extra flag as an entity attribute.
     values["_night_ventilation_safety_block"] = night_advice.safety_block
+    values["_night_rain_now"] = weather.rain_now or legacy_rain_now
 
-    return RoomSnapshot(result, values, weather, warnings, room_input)
+    snapshot.result = result
+    snapshot.inputs = room_input
+    return snapshot
 
 
 def build_result(

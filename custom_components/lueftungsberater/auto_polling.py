@@ -20,6 +20,107 @@ PERIODS = {"observations": 900.0, "forecast": 900.0, "air_model": 900.0,
            "air_stations": 900.0, "warnings": 300.0}
 
 
+def _merge_weather_fields(previous, weather, now):
+    """Keep station and model readings until their individual deadlines."""
+    def valid(meta):
+        fetched = ap._parse_dt(meta.get("fetched_at")) or previous.fetched_at
+        observed = ap._parse_dt(meta.get("observation_at"))
+        return ap._fresh(fetched, AUTO_PROVIDER_STALE_MAX_AGE, now) and (
+            observed is None or ap._fresh(observed, ap._DWD_OBSERVATION_MAX_AGE, now)
+        )
+
+    def supersedes(incoming, old):
+        stamp = ap._parse_dt(incoming.get("observation_at"))
+        prior = ap._parse_dt(old.get("observation_at"))
+        return not prior or bool(stamp and stamp >= prior)
+
+    for key, old in previous.model_fallback.items():
+        new = weather.model_fallback.get(key)
+        if valid(old[1]) and (not new or (
+            new[1].get("provider") == old[1].get("provider")
+            and not supersedes(new[1], old[1])
+        )):
+            weather.model_fallback[key] = old
+
+    # Only supplement an active station feed. Once its last observation
+    # expires, a historical row must not displace a current model warning.
+    station_active = any(meta.get("provider") == "dwd_station"
+                         for meta in weather.measurement_sources.values())
+    for key, attr in ap.WEATHER_FIELDS.items():
+        stations = {}
+        for data in (previous, weather) if station_active else (weather,):
+            readings = list(data.station_fallback.get(key, ()))
+            source = data.measurement_sources.get(key, {})
+            if source.get("provider") == "dwd_station":
+                readings.append((getattr(data, attr), source))
+            for value, meta in readings:
+                if value is None or (data is previous and not valid(meta)):
+                    continue
+                ident = meta.get("station_id")
+                prior = stations.get(ident)
+                if prior and key == "condition" and prior[0] in {"hail", "ice-pellets"}:
+                    observed = ap._parse_dt(meta.get("observation_at"))
+                    last = ap._parse_dt(prior[1].get("observation_at"))
+                    if last and (not observed or observed <= last):
+                        continue
+                if prior is None or supersedes(meta, prior[1]):
+                    stations[ident] = (value, meta)
+        ranked = sorted(stations.values(), key=lambda x: x[1].get("distance_km", float("inf")))
+        if key == "condition" and ranked:
+            old_meta = previous.measurement_sources.get(key, {})
+            old_id = old_meta.get("station_id")
+            selected = source if source.get("provider") == "dwd_station" else old_meta
+            first = ap._parse_dt(ranked[0][1].get("observation_at"))
+            hazard = {"hail", "ice-pellets"}
+            # Keep a confirmed reserve through repeated or older station reports.
+            continuing = old_id and (
+                previous.condition_reserve == old_id
+                or (previous.condition in hazard and old_id != previous.station_id)
+            )
+            best = first
+            choice = 0
+            for index, (value, meta) in enumerate(ranked[1:], 1):
+                station = meta.get("station_id")
+                if not station or station not in (old_id, selected.get("station_id")):
+                    continue
+                stamp = ap._parse_dt(meta.get("observation_at"))
+                if not stamp or not best or stamp <= best or not valid(meta):
+                    continue
+                if value in hazard or (continuing and station == old_id and ranked[0][0] not in hazard):
+                    best, choice = stamp, index
+            if choice:
+                ranked.insert(0, ranked.pop(choice))
+            value, meta = ranked[0]
+            station = meta.get("station_id")
+            if station and valid(meta) and (
+                choice or (continuing and station == old_id)
+                or (value in hazard and station != weather.station_id)
+            ):
+                weather.condition_reserve = station
+        if len(ranked) > 1:
+            weather.station_fallback[key] = ranked[1:]
+        else:
+            weather.station_fallback.pop(key, None)
+        chosen = ranked[0] if ranked else weather.model_fallback.get(key)
+        if chosen:
+            setattr(weather, attr, chosen[0])
+            weather.measurement_sources[key] = dict(chosen[1])
+        elif not source and key in previous.measurement_sources:
+            prior = previous.measurement_sources[key]
+            if valid(prior) and prior.get("provider") != "dwd_station":
+                setattr(weather, attr, getattr(previous, attr))
+                weather.measurement_sources[key] = dict(prior)
+
+    primary = min((m for m in weather.measurement_sources.values()
+                   if m.get("provider") == "dwd_station"),
+                  key=lambda m: m.get("distance_km", float("inf")), default=None)
+    if primary:
+        weather.provider_domain = "dwd_station+dwd_icon"
+        weather.station_id = primary.get("station_id")
+        weather.station_name = primary.get("station_name")
+        weather.station_distance_km = primary.get("distance_km")
+
+
 class AutomaticPolling:
     """Run network work outside the local room/coordinator update path."""
 
@@ -35,6 +136,7 @@ class AutomaticPolling:
         self._region_context = None
         self.locks = {name: asyncio.Lock() for name in PERIODS}
         self.start_lock = asyncio.Lock()
+        self._forecast_waiting = None
 
     async def start(self, location):
         self.generation += 1
@@ -227,13 +329,29 @@ class AutomaticPolling:
 
     async def _job(self, name, *, bootstrap=False, deadline=None, keys=tuple(FIELDS)):
         if self.locks[name].locked():
+            if name == "forecast" and bootstrap:
+                self._forecast_waiting = self.generation
+                return False
             return True
+        generation = self.generation
+        try:
+            return await self._locked_job(name, bootstrap, deadline, keys)
+        finally:
+            if (name == "forecast" and self._forecast_waiting == self.generation
+                    and not self.stopping and generation != self.generation):
+                self._forecast_waiting = None
+                await self._job("forecast", bootstrap=True)
+
+    async def _locked_job(self, name, bootstrap, deadline, keys):
+        generation = self.generation
         async with self.locks[name]:
             budget = 120.0 if bootstrap else max(20.0, (deadline or self.pacer.clock() + PERIODS[name]) - self.pacer.clock())
             try:
                 async with asyncio.timeout(budget):
                     return await self._run_job(name, bootstrap=bootstrap, deadline=deadline, keys=keys)
             except TimeoutError:
+                if generation != self.generation or self.stopping:
+                    return False
                 state = ap._state(self.hass, self.entry)
                 state.part_errors[name] = "refresh_budget_exhausted"
                 if name == "air_model":
@@ -330,6 +448,8 @@ class AutomaticPolling:
                 if not isinstance(result, dict):
                     raise ValueError("invalid_forecast_response")
                 zone = await ap._async_forecast_timezone(result.get("timezone"))
+                if generation != self.generation or self.stopping:
+                    return False
                 points = ap._normalize_open_meteo_hourly(result, zone=zone)
                 if not ap._usable_forecast(points, dt_util.utcnow(), dt_util.utcnow()):
                     raise ValueError("incomplete_forecast_response")
@@ -385,6 +505,7 @@ class AutomaticPolling:
         return ok
 
     async def _compose(self, state):
+        generation = self.generation
         now = dt_util.utcnow()
         def data(name, empty, age=AUTO_PROVIDER_STALE_MAX_AGE):
             return state.part_data.get(name, empty) if ap._fresh(state.part_updated_at.get(name), age, now) else empty
@@ -392,6 +513,13 @@ class AutomaticPolling:
         weather = await ap._compose_weather(self.location, state, candidates, observations,
             data("forecast", {}), data("air_model", ({}, {}, None), timedelta(hours=3)),
             data("air_stations", ({}, {}), timedelta(hours=3)))
+        if generation != self.generation or self.stopping:
+            return
+        for backups in weather.station_fallback.values():
+            for _, meta in backups:
+                meta["fetched_at"] = state.part_updated_at["observations"].isoformat()
+        for _, meta in weather.model_fallback.values():
+            meta["fetched_at"] = state.part_updated_at["forecast"].isoformat()
         for key, source in weather.measurement_sources.items():
             part = "observations" if source.get("provider") == "dwd_station" else "forecast"
             source = dict(source)
@@ -414,18 +542,8 @@ class AutomaticPolling:
         if weather.outdoor_co2_ppm is not None and weather.outdoor_co2_updated_at is None:
             weather.outdoor_co2_updated_at = state.part_updated_at.get("air_model")
         previous = state.weather
-        if previous is not None:
-            # A partial failure can retain only the still-valid individual old
-            # fields. Their own proof times survive, including during recovery.
-            for key, attribute in {"temperature": "temperature", "humidity": "humidity",
-                    "condition": "condition", "precipitation": "precipitation",
-                    "wind_speed": "wind_speed_kmh", "wind_gust": "wind_gust_kmh"}.items():
-                old_source = previous.measurement_sources.get(key, {})
-                old_stamp = ap._parse_dt(old_source.get("fetched_at")) or previous.fetched_at
-                if getattr(weather, attribute) is None and ap._fresh(old_stamp, AUTO_PROVIDER_STALE_MAX_AGE, now):
-                    setattr(weather, attribute, getattr(previous, attribute))
-                    if key in previous.measurement_sources:
-                        weather.measurement_sources[key] = dict(old_source)
+        if previous is not None and previous.safety_source_key == weather.safety_source_key:
+            _merge_weather_fields(previous, weather, now)
             for kind, value in previous.air_quality_values.items():
                 old_stamp = previous.air_quality_updated_at.get(kind, previous.fetched_at)
                 if (kind not in weather.air_quality_values and ap._fresh(old_stamp, timedelta(hours=3), now)

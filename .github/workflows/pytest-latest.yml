@@ -23,7 +23,9 @@ jobs:
       - name: Install latest Home Assistant test stack
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade "pytest-homeassistant-custom-component"
+          python -m pip install --upgrade "pytest-homeassistant-custom-component" "habluetooth==9.0.0"
+          python -m pip check
+          python -c "from habluetooth.util import recover_adapter; assert callable(recover_adapter)"
       - name: Show test versions
         run: |
           python --version

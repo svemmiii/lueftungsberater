@@ -13,7 +13,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers import entity_registry as er
 
 from .airing import get_tracker
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
 from .api import reason_signal, remote_access_info
 from .const import (
@@ -97,6 +97,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up room sensors and explicitly enabled history helpers."""
+    # A legacy helper may exist even though a user never saved the preview.
+    # Do not publish a sample during startup until dashboard usage is known.
+    hass.data.setdefault(DOMAIN, {}).setdefault("history_plan", {})[entry.entry_id] = {}
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_ROOM:
             continue
@@ -318,8 +321,57 @@ async def async_setup_entry(
     entry.async_on_unload(remove_history_adder)
 
 
+def _record_mirror(hass, entry, room, metric, snapshot):
+    """Apply the current Recorder policy even for old, already loaded mirrors."""
+    from .api import _external_history
+    from homeassistant.helpers import entity_registry as er
+
+    plans = hass.data.get(DOMAIN, {}).get("history_plan", {})
+    wanted, hours = plans.get(entry.entry_id, {}).get(room.subentry_id, (set(), 24))
+    if entry.entry_id in plans and metric not in wanted:
+        return False
+    if metric == "decision":
+        return True
+    if snapshot is None:
+        return False
+    registry = er.async_get(hass)
+    if metric.startswith("absolute_"):
+        suffix = {"absolute_in": "absolute_humidity", "absolute_out": "absolute_humidity_outside",
+                  "absolute_delta": "absolute_humidity_difference"}[metric]
+        source = registry.async_get_entity_id("sensor", DOMAIN, f"{room.subentry_id}_{suffix}")
+    elif metric.endswith("_in") or metric in {"target_temp", "surface_temp"}:
+        name = {"co2_in": "co2_entity", "temp_in": "indoor_temperature",
+                "humidity_in": "indoor_humidity", "target_temp": "climate_entity",
+                "surface_temp": "surface_temperature", "hcho_in": "indoor_formaldehyde"}.get(
+                    metric, "indoor_" + metric.removesuffix("_in"))
+        source = room.data.get(name)
+    elif metric.endswith("_out"):
+        weather = getattr(snapshot, "weather", None)
+        name = metric.removesuffix("_out")
+        manual = entry.data.get("manual_outdoor")
+        manual = manual if isinstance(manual, dict) else entry.data
+        if name == "co2":
+            source = snapshot.values.get("source_outdoor_co2") or manual.get("outdoor_co2")
+        elif name in {"temp", "humidity", "wind", "gust"}:
+            field = {"temp": "temperature", "wind": "wind_speed", "gust": "wind_gust"}.get(name, name)
+            source = (getattr(weather, "source_" + ("temperature" if name == "temp" else name), None)
+                      or manual.get("outdoor_" + field) or entry.data.get("weather_entity"))
+        else:
+            sources = getattr(weather, "air_quality_sources", {}) or {}
+            key = "pm2_5" if name == "pm25" else name
+            from .history_support import preferred_air_quality_variant
+            variant = preferred_air_quality_variant(weather, (key, key+"_parts", key+"_index"))
+            source = sources.get(variant) if variant else manual.get("outdoor_" + name)
+    else:
+        return True
+    period = hours.get(metric, 24) if isinstance(hours, dict) else hours
+    return not _external_history(hass, registry, source, period)
+
+
 class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
     """Opt-in Recorder sensor, only created when a history card needs it."""
+
+    _attr_entity_registry_visible_default = False
 
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -345,6 +397,22 @@ class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
             )
             self._attr_native_unit_of_measurement = self._history_last_unit
 
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, f"{DOMAIN}_history_plan_{self.entry.entry_id}", self._plan_changed
+        ))
+
+    @callback
+    def _plan_changed(self, previous, current):
+        # Reflect pause/resume immediately even if the source is constant.
+        sid = self.subentry.subentry_id
+        old, hours = previous.get(sid, (set(), 24))
+        new, new_hours = current.get(sid, (set(), 24))
+        if (self.metric in old) != (self.metric in new) or (
+                self.metric == "absolute_in" and hours != new_hours):
+            self.async_write_ha_state()
+
     @property
     def native_unit_of_measurement(self):
         if self.metric == "decision":
@@ -356,6 +424,8 @@ class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
 
     @property
     def native_value(self):
+        if self.hass and not _record_mirror(self.hass, self.entry, self.subentry, self.metric, self.snapshot):
+            return None
         if self.metric != "decision":
             # Using the same snapshot as the current recommendation prevents an
             # old source_* attribute from recording the previous sensor after
@@ -378,6 +448,9 @@ class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
+        if self.hass and self.metric == "decision" and not _record_mirror(
+                self.hass, self.entry, self.subentry, self.metric, self.snapshot):
+            return {"history_metric": "decision", "history_room": self.subentry.subentry_id}
         if self.metric != "decision":
             result = {"history_metric": self.metric, "history_room": self.subentry.subentry_id}
             if self.metric == "surface_humidity":
@@ -398,6 +471,107 @@ class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
             "safety_lock": result.safety_lock,
             "display_mode": self.entry.data.get(CONF_DISPLAY_MODE, DEFAULT_DISPLAY_MODE),
         }
+
+
+def _window_count(tracker) -> int | None:
+    """Count resolved contacts once. Partial outages give a lower bound."""
+    if tracker is None or not getattr(tracker, "windows", ()) or not hasattr(tracker, "contact"):
+        return None
+    contacts = [tracker.contact(key) for key in dict.fromkeys(tracker.windows)]
+    return contacts.count(True) or (None if None in contacts else 0)
+
+
+def _tradeoff(result):
+    if result is None or result.safety_lock:
+        return None
+    if result.mode in ("schimmel_lueften", "schimmel_langzeit_lueften", "feuchte_lueften") and (
+        result.absolute_humidity_difference or 0
+    ) > 0:
+        return "dry"
+    args = result.reason_args
+    if (result.duration_key == "brief_observation" and args.get("caution") == "temperature"
+            and args.get("ti") is not None and args.get("ta") is not None
+            and args["ti"] > args["ta"]):
+        return "cold"
+    return {"kuehlen": "cool", "erwaermen": "warm"}.get(result.mode)
+
+
+def _decision_metrics(result, values, room_view, weather=None) -> list[str]:
+    """Project actual reasons to cards. Never infer relevance from a colour."""
+    if result is None or result.safety_lock:
+        return []
+    reasons = {result.decision_need}
+    if room_view:
+        reasons.update(result.active_reasons)
+    elif result.color == "green":
+        reasons.update(result.helpful_needs)
+    if result.reason_key == "humidity_exhausted" or result.room_reason_key == "humidity_stalled":
+        reasons.add("humidity")
+    fields = set()
+    for reason in reasons - {None}:
+        if reason.startswith("co2_"):
+            fields.add("co2_in")
+        if reason.startswith(("humid", "mold")):
+            fields.add("humidity_in")
+            if result.absolute_humidity_difference is not None:
+                fields.add("humidity_delta")
+        if reason.startswith("mold"):
+            fields.update(("surface_temp", "surface_humidity", "mold_risk"))
+        if reason == "routine":
+            fields.add("last_airing")
+        if reason in ("heat", "humid_heat", "temperature"):
+            fields.update(("temp_in", "temp_out", "target"))
+        if reason.startswith("indoor_air"):
+            key = values.get("indoor_air_quality_pollutant")
+            if key:
+                fields.add(key.removesuffix("_parts").removesuffix("_index").replace("pm2_5", "pm25") + "_in")
+    if result.reason_args.get("caution") == "temperature" or result.mode in ("aussen_zu_kalt", "aussen_zu_warm"):
+        fields.update(("temp_in", "temp_out"))
+    caution = result.reason_args.get("caution") or result.room_reason_args.get("caution")
+    if result.mode == "aussen_co2_hoeher" or caution == "outdoor_co2":
+        fields.update(("co2_in", "co2_out", "co2_delta"))
+    if result.mode in ("aussen_deutlich_feuchter", "innen_zu_trocken") or caution == "humidity":
+        fields.update(("humidity_in", "humidity_delta"))
+    if result.mode in ("regen", "regen_bald") or caution == "rain":
+        fields.add("rain")
+    if result.mode == "aussen_stark_unpassend":
+        fields.update(("temp_in", "temp_out"))
+    if (result.mode.startswith("luftqualitaet_") or caution == "air_quality") and result.air_quality_pollutant:
+        pollutant = result.air_quality_pollutant.removesuffix("_parts").removesuffix("_index")
+        fields.add(pollutant.replace("pm2_5", "pm25") + "_out")
+    display = values.get("_display_reason") or {}
+    category = display.get("category")
+    if category == "outside_humidity":
+        fields.update(("humidity_out", "humidity_delta"))
+    if category == "outside_co2":
+        fields.update(("co2_in", "co2_out", "co2_delta"))
+    pending_metrics = {"wind_speed_kmh":"wind","wind_gust_kmh":"gust",
+                       "co2":"co2_in","indoor_humidity":"humidity_in","outdoor_humidity":"humidity_out",
+                       "outdoor_co2":"co2_out","outdoor_temp":"temp_out","indoor_temp":"temp_in"}
+    pending = values.get("_confirming_fields", ())
+    fields.update(pending_metrics[k] for k in pending if k in pending_metrics)
+    for field, pollutant, side in (
+        ("air_quality_value", getattr(weather, "air_quality_pollutant", None) or result.air_quality_pollutant, "_out"),
+        ("indoor_air_quality_value", values.get("indoor_air_quality_pollutant"), "_in"),
+    ):
+        if field in pending and pollutant:
+            name = pollutant.removesuffix("_parts").removesuffix("_index")
+            fields.add(name.replace("pm2_5", "pm25") + side)
+    key = result.reason_key
+    if key not in {"weather_wind_caution", "weather_wind_danger"}:
+        key = result.room_reason_args.get("weather_reason_key") or getattr(weather, "weather_reason_key", None)
+    if key in {"weather_wind_danger", "weather_wind_caution"}:
+        from .providers import WIND_DANGER_KMH, GUST_DANGER_KMH, WIND_CAUTION_KMH, GUST_CAUTION_KMH
+        danger = key == "weather_wind_danger"
+        wind = getattr(weather, "wind_speed_kmh", None)
+        gust = getattr(weather, "wind_gust_kmh", None)
+        if (wind is not None and wind >= (WIND_DANGER_KMH if danger else WIND_CAUTION_KMH)
+                or values.get("_confirming") == "wind_speed_kmh"):
+            fields.add("wind")
+        if (gust is not None and gust >= (GUST_DANGER_KMH if danger else GUST_CAUTION_KMH)
+                or values.get("_confirming") == "wind_gust_kmh"):
+            fields.add("gust")
+    return sorted(fields)
 
 
 class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
@@ -480,6 +654,16 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
         values = snapshot.values
         weather = snapshot.weather
         warnings = snapshot.warnings
+        from .history_support import preferred_air_quality_variant
+
+        # The card and history must select the same physical measurement.
+        # Keep every number for existing automations and for a concurrent
+        # model warning. The variant names themselves contain no entity IDs.
+        variants = {}
+        for gas in ("o3", "no2", "voc"):
+            selected = preferred_air_quality_variant(weather, (gas, gas + "_parts", gas + "_index"))
+            if selected:
+                variants[gas] = selected
         last_airing = values["last_confirmed_airing"]
         airing_tracker = get_tracker(self.hass, self.entry, self.subentry)
 
@@ -523,6 +707,7 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
         temperature_unit = str(self.hass.config.units.temperature_unit)
         display_mode = self.entry.data.get(CONF_DISPLAY_MODE, DEFAULT_DISPLAY_MODE)
 
+        room_view = False
         if r is None:
             recommendation_key = "unknown"
             reason_key = "incomplete_data"
@@ -559,6 +744,8 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             current_co2_status = r.co2_status
 
         display_reason = values.get("_display_reason") if r and not r.safety_lock else None
+        if values.get("_confirming"):
+            display_reason = None
         display_key = "hourly_reason" if display_reason else reason_key
         display_args = display_reason or reason_args
         night_key = values.get("night_ventilation_key")
@@ -571,10 +758,7 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
         # The text-only CO₂ hint needs the same confirmed short-term estimate
         # exposed on the room entity. Do not calculate a new trend or change
         # the night planner, its memory, or the current recommendation.
-        confirmed_co2_minutes = (
-            r.reason_args.get("co2_minutes_to_2000")
-            if r is not None and isinstance(r.reason_args, dict) else None
-        )
+        confirmed_co2_minutes = getattr(getattr(snapshot, "inputs", None), "co2_minutes_to_2000", None)
         if confirmed_co2_minutes is not None:
             night_args["co2_minutes_to_2000"] = confirmed_co2_minutes
         # Compare the end of the user's night as a local wall clock on DST days.
@@ -618,22 +802,11 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "ventilation_duration_key": r.duration_key if r is not None else "incomplete_data",
             "co2_status": current_co2_status,
             "co2_data_status": values.get("co2_data_status", "not_configured"),
-            "co2_minutes_to_2000": (
-                getattr(r, "reason_args", {}).get("co2_minutes_to_2000")
-                if r is not None and isinstance(getattr(r, "reason_args", None), dict) else None
-            ),
+            "co2_minutes_to_2000": confirmed_co2_minutes,
             "air_exchange_observation": values.get("air_exchange_observation", {"mode": "observation", "status": "none"}),
             "routine_suppressed_by_good_air": bool(values.get("routine_suppressed_by_good_air")),
-            "co2_ppm": (
-                round(values["co2_ppm"])
-                if values["co2_ppm"] is not None
-                else None
-            ),
-            "outdoor_co2_ppm": (
-                round(values["outdoor_co2_ppm"])
-                if values.get("outdoor_co2_ppm") is not None
-                else None
-            ),
+            "co2_ppm": values.get("co2_ppm"),
+            "outdoor_co2_ppm": values.get("outdoor_co2_ppm"),
             "co2_difference": (r.co2_difference if r is not None else None),
             "temperature_inside": values["temperature_inside"],
             "temperature_outside": values["temperature_outside"],
@@ -671,6 +844,13 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
                 if r is not None
                 else weather.air_quality_measurement_type
             ),
+            "air_quality_variants": variants,
+            "air_quality_background": {
+                gas: "uba" if origin.startswith("uba_station:") else "cams"
+                for gas, variant in variants.items()
+                if variant != gas and isinstance(origin := weather.air_quality_sources.get(gas), str)
+                and (origin.startswith("uba_station:") or origin == "cams_air_quality_model")
+            },
             "air_quality_values": {
                 **dict(weather.air_quality_values),
                 **dict(weather.local_station_values),
@@ -738,6 +918,14 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             ),
             "has_co2": values["has_co2"],
             "has_window_contacts": values["has_window_contacts"],
+            "window_open_count": _window_count(airing_tracker),
+            "co2_high_demand": bool(
+                r and r.decision_need == "co2_high" and getattr(getattr(snapshot, "inputs", None), "co2_high_band", False)
+                and not getattr(snapshot.inputs, "co2_high_load", False)
+            ),
+            "decision_tradeoff": _tradeoff(r),
+            "decision_metrics": _decision_metrics(r, values, room_view, snapshot.weather),
+            "decision_need": r.decision_need if r else None,
             "window_open": values["window_open"],
             "window_data_status": values.get("window_data_status", "not_configured"),
             "open_minutes": (
@@ -773,7 +961,7 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             # These are UI metadata only and are not used by engine.py.
             "source_temperature_inside": source_temperature_inside,
             "source_temperature_outside": weather.source_temperature,
-            "source_target_temperature": self.subentry.data.get(CONF_CLIMATE),
+            "source_target_temperature": values.get("source_target_temperature"),
             "source_humidity_inside": source_humidity_inside,
             "source_humidity_outside": weather.source_humidity,
             "outdoor_temperature_source": weather.temperature_source_kind,
@@ -790,20 +978,9 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "source_outdoor_co2": values.get("source_outdoor_co2"),
             "source_pm25_outside": weather.air_quality_sources.get("pm2_5"),
             "source_pm10_outside": weather.air_quality_sources.get("pm10"),
-            "source_voc_outside": (
-                weather.air_quality_sources.get("voc")
-                or weather.air_quality_sources.get("voc_parts")
-                or weather.air_quality_sources.get("voc_index")
-            ),
-            "source_no2_outside": (
-                weather.air_quality_sources.get("no2")
-                or weather.air_quality_sources.get("no2_parts")
-                or weather.air_quality_sources.get("no2_index")
-            ),
-            "source_o3_outside": (
-                weather.air_quality_sources.get("o3")
-                or weather.air_quality_sources.get("o3_parts")
-            ),
+            "source_voc_outside": weather.air_quality_sources.get(variants.get("voc", "voc")),
+            "source_no2_outside": weather.air_quality_sources.get(variants.get("no2", "no2")),
+            "source_o3_outside": weather.air_quality_sources.get(variants.get("o3", "o3")),
             "source_surface_temperature": self.subentry.data.get(CONF_SURFACE_TEMP),
             "source_co2_status": co2_status_entity,
             "source_airing": airing_entity,
@@ -845,6 +1022,8 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             "source_gust_outside": weather.source_gust,
             "source_rain_outside": weather.source_rain,
         }
+        if values.get("outside_fallback"):
+            attrs["outside_fallback"] = values["outside_fallback"]
         # Source IDs describe actual substitutions first. An unavailable
         # manual field must remain selectable even before its first value.
         manual = self.entry.data.get("manual_outdoor") or {}
@@ -855,8 +1034,17 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
         ):
             key = "source_outdoor_co2" if metric == "co2" else f"source_{metric}_outside"
             field = f"outdoor_{option}"
-            if not attrs.get(key) and (configured := manual.get(field) or self.entry.data.get(field)):
+            configured = manual.get(field) or self.entry.data.get(field)
+            if not configured:
+                continue
+            origin = attrs.get(key)
+            if not origin:
                 attrs[key] = configured
+            elif metric in ("o3", "no2", "pm25", "pm10") and isinstance(origin, str):
+                if origin == "cams_air_quality_model" or origin.startswith("uba_station:"):
+                    attrs.setdefault("air_quality_fallback", {})[metric] = (
+                        "cams" if origin == "cams_air_quality_model" else "uba"
+                    )
         local_rain_id = manual.get("outdoor_rain") or self.entry.data.get("outdoor_rain")
         if local_rain_id:
             attrs["source_rain_local"] = local_rain_id
@@ -879,6 +1067,8 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
             attrs["remote_access_active"] = True
             attrs["remote_access_count"] = len(remote_clients)
             attrs["remote_access_clients"] = remote_clients
+        if self.subentry.data.get(CONF_CLIMATE) and not values.get("source_target_temperature"):
+            attrs["target_temperature_fallback"] = True
         if original_reason:
             attrs["original_warning_text"] = original_reason
         if warnings.warning_notice_kind:
@@ -890,6 +1080,16 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
         # A wholly unresolved CAP area has no location-verified warning record.
         # Use the existing card format, without feeding display data into safety
         # decisions, notification matching or the persistent warning store.
+        if warnings.provider_error:
+            errors = {error.rsplit(":", 1)[-1] for error in warnings.provider_error.split(";")}
+            if "unsupported_country" in errors:
+                attrs["warning_source_status"] = "unsupported"
+            elif "country_unresolved" in errors:
+                attrs["warning_source_status"] = "country"
+            elif "nina_partial_failure" in errors:
+                attrs["warning_source_status"] = "partial"
+            elif errors - {"unresolved_warning_areas"}:
+                attrs["warning_source_status"] = "unavailable"
         if warnings.provider_error and any(
             error in {"unresolved_warning_areas", "meteoalarm_auto:unresolved_warning_areas"}
             for error in warnings.provider_error.split(";")
@@ -907,6 +1107,8 @@ class RoomAdvisorSensor(LueftungsberaterRoomEntity, SensorEntity):
 
 class RoomAbsoluteHumiditySensor(LueftungsberaterRoomEntity, SensorEntity):
     """Absolute indoor humidity."""
+
+    _attr_entity_registry_visible_default = False
 
     _unrecorded_attributes = frozenset({"outside", "difference"})
 
@@ -1090,6 +1292,8 @@ class RoomAiringStatusSensor(LueftungsberaterRoomEntity, SensorEntity):
 
 class RoomLastAiringSensor(LueftungsberaterRoomEntity, SensorEntity):
     """Timestamp of the last confirmed airing."""
+
+    _attr_entity_registry_visible_default = False
 
     _attr_translation_key = "last_airing"
     _attr_device_class = SensorDeviceClass.TIMESTAMP

@@ -82,4 +82,4 @@ assert.ok(result.indexOf('Oberflächentemperatur') < result.indexOf('Oberfläche
 result=html({layout:'classic',hidden:['co2_in'],order:{outside:['humidity_out','temp_out']}},{...base,co2_ppm:null,co2_data_status:'unavailable'});
 assert.match(result,/CO₂-Sensor nicht verfügbar/,'CO2 outage must be visible');
 assert.equal(result.split('CO₂-Sensor nicht verfügbar').length-1,1,'no duplicated CO2 notices');
-console.log('PASS: COMPLETE(5) classic order regression scenarios (outside, inside, conflicting, general, legacy, optional, CO₂)');
+console.log('PASS: classic order regression scenarios (outside, inside, conflicting, general, legacy, optional, CO₂)');

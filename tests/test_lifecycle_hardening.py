@@ -117,6 +117,7 @@ async def test_room_coordinator_shutdown_drains_notification_tasks_before_cleari
     )
 
     coordinator._air_observation_unsub = lambda: order.append("observation_unsub")
+    coordinator._report_unsub = lambda: order.append("report_unsub")
     started = asyncio.Event()
 
     async def _pending_notification():
@@ -133,6 +134,9 @@ async def test_room_coordinator_shutdown_drains_notification_tasks_before_cleari
 
     assert task.done()
     assert order.index("observation_unsub") < order.index("clear")
+    assert order.count("report_unsub") == 1
+    assert order.index("report_unsub") < order.index("clear")
+    assert coordinator._report_unsub is None
     assert order.index("notification_done") < order.index("clear")
 
 

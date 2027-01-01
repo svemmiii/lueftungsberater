@@ -1,4 +1,4 @@
-"""COMPLETE(9): an active new warning always replaces a cleared old source."""
+"""an active new warning always replaces a cleared old source."""
 from __future__ import annotations
 
 import asyncio

@@ -13,7 +13,7 @@ from .const import DOMAIN, STORAGE_VERSION, SUBENTRY_TYPE_ROOM
 _LOGGER = logging.getLogger(__name__)
 
 _ROOM_STORE_KINDS = ("airing", "co2", "decision", "mold")
-_ENTRY_STORE_KINDS = ("air_quality", "history_enabled")
+_ENTRY_STORE_KINDS = ("air_quality", "history_enabled", "history_usage")
 
 
 def _room_store_prefix(entry_id: str, kind: str) -> str:

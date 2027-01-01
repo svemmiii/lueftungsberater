@@ -74,7 +74,7 @@ Both views use the same decision logic. The room card also explains **why** it m
 
 When several important reasons support the current recommendation, the room card cycles through up to three of them, one per hour. If a reading returns to normal or becomes unavailable, the card can switch once to a message about the earlier reading. That message stays in place for the rest of the hour even if the reading fluctuates. Measurements, data issues, changes to the recommended action, warnings and all-clear messages still appear immediately. Location-based learning also detects unusually low outdoor pollution. This alone never triggers a request to air the room.
 
-For your own automations, enable the optional **Ventilation recommended** binary sensor for a local room under **Settings → Devices & services → Entities**. It is disabled by default. It turns on when the recommendation is to open a window or continue airing. A safety lock forces it off. It is unavailable when the room cannot be assessed reliably. **The sensor provides advice only. It cannot replace a complete safety system for motorised windows.**
+The **Ventilation recommended** binary sensor is enabled by default for new local rooms. Existing settings are preserved. Find it under **Settings → Devices & services → Entities**. It turns on when the recommendation is to open a window or continue airing. A safety lock forces it off. It is unavailable when the room cannot be assessed reliably. **The sensor provides advice only. It cannot replace a complete safety system for motorised windows.**
 
 [**More about the decision logic →**](docs/FUNKTIONEN.md) (German)
 
@@ -137,9 +137,7 @@ The detailed guides are currently in German.
 | [Tailscale Remote](docs/REMOTE.md) | Setup, permissions, privacy and troubleshooting |
 | [Frequently asked questions](docs/FEHLERBEHEBUNG.md) | Common problems and reporting guidance |
 | [Translations](docs/UEBERSETZEN.md) | Language files, profile language and notifications |
-| [Development report v0.12.3 Alpha](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) | Reasons, window contacts, binary sensor, geographic data, timings and limitations |
-| [Development report v0.12.2](docs/ENTWICKLUNGSBERICHT-v0.12.2.md) | Changes, data source research, tests, measurements and file list |
-| [Changelog](CHANGELOG.md) | Changes by version, including v0.12.3 |
+| [Changelog](CHANGELOG.md) | Changes by version, including v0.13.0 |
 
 ## Report issues and contribute
 

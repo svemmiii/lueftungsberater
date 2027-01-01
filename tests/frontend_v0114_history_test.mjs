@@ -27,7 +27,7 @@ assert.match(html,/#00ee00/);
 assert.match(html,/1400|1.400/);
 assert.match(html,/70 %/);
 assert.match(html,/data-axis-zone="humidity_in"/);
-// COMPLETE(3): red zone stripes must be identified with their own physical
+// red zone stripes must be identified with their own physical
 // measurement (name, unit, exact low/high limit) instead of generic red bars.
 assert.match(html,/data-axis-zone="co2_in" data-axis-zone-kind="upper"/);
 assert.match(html,/data-axis-zone="humidity_in" data-axis-zone-kind="upper"/);
@@ -48,7 +48,7 @@ assert.ok(humid.y(38)>.72&&humid.y(70)<.38,'humidity traverses both red zones');
 assert.ok(card._historicalDecision(3600000)?.color==='red');
 console.log('PASS: v0.11.4 history axes, fixed zones, raw cursor values, colors');
 
-// COMPLETE(41): for a single high-only metric, the FULL red field must end
+// for a single high-only metric, the FULL red field must end
 // at the metric's .40 high boundary (not the .38 used by dual-limit axes).
 // The mismatch was ~0.02 * (271 - 24) = 4.94 SVG pixels.
 function historyChartWith(metrics) {
@@ -66,7 +66,7 @@ function upperRedField(html) {
   const match=html.match(/<rect x="[^"]+" y="([\d.]+)" width="[^"]+" height="([\d.]+)" fill="#df1717" fill-opacity="0\.12"\/>/);
   return match?{top:Number(match[1]),bottom:Number(match[1])+Number(match[2])}:null;
 }
-// COMPLETE(3): the separate room-status lane pushes the measurement plot down.
+// the separate room-status lane pushes the measurement plot down.
 const chartTop=86,chartBottom=398-48;
 const yAt=relative=>chartTop+relative*(chartBottom-chartTop);
 const co2Only=historyChartWith([{key:'co2_in',unit:'ppm',low:null,high:1000}]);
@@ -111,7 +111,7 @@ distinct._hass={language:'de',states:{'sensor.room':{attributes:{room_name:'Room
 distinct._metrics=manyKeys.map(key=>({key,unit:key.includes('temp')?'°C':'ppm',low:null,high:null}));
 distinct._series=new Map(manyKeys.map((key,i)=>[key,[{t:100,v:i===2||i===6?23:700+i},{t:1000,v:i===2||i===6?23:800+i}]]));
 distinct._start=0;distinct._end=2000;distinct._cursor=1000;
-// v0.11.6 COMPLETE(4): paired indoor/outdoor traces intentionally share
+// paired indoor/outdoor traces intentionally share
 // their base color; solid/dashed strokes distinguish them. Different
 // physical families still use distinct default colors.
 assert.equal(distinct._color('co2_in',0),distinct._color('co2_out',1));
@@ -210,7 +210,7 @@ editor115.hass={states:editorStates};
 assert.equal(editorRenders,2,'a genuinely changed configured source updates editor choices');
 console.log('PASS v0.11.5: editor controls persist through HA state reports');
 
-// v0.11.5 COMPLETE(2): test the live edge, large status timelines, mixed
+// test the live edge, large status timelines, mixed
 // scales, empty history refetch, and the confirmed Recorder exclusion notice.
 {
   const follow=new Card();
@@ -288,7 +288,7 @@ console.log('PASS v0.11.5: editor controls persist through HA state reports');
   assert.match(excluded.shadowRoot.innerHTML,/sensor.history_co2/);
   assert.match(excluded.shadowRoot.innerHTML,/include\/exclude/);
 }
-console.log('PASS: v0.11.5 COMPLETE(2) live cursor, 40k-event status speed, mixed scales, early empty-cache refresh and Recorder exclusions');
+console.log('PASS: live cursor, 40k-event status speed, mixed scales, early empty-cache refresh and Recorder exclusions');
 {
   const delayed=new Card();
   delayed._config={entity:'sensor.room',metrics:['co2_in'],hours:24};

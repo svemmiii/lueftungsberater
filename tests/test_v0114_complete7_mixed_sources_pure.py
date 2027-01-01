@@ -1,4 +1,4 @@
-"""COMPLETE(7): mixed NINA sources retain unknown hazards with bounded TTL."""
+"""mixed NINA sources retain unknown hazards with bounded TTL."""
 from __future__ import annotations
 
 import asyncio

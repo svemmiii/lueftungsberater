@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from typing import Any
-from datetime import datetime, timedelta, time, timezone, tzinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 
 from homeassistant.util import dt as dt_util
 
@@ -419,9 +419,35 @@ def reason_text(
     n = lambda value, digits=1: _number(value, lang, digits)
     m = lambda value, unit, digits=1: _measurement(n(value, digits), unit)
 
+    if key == "confirming":
+        field = a.get("field")
+        value = a.get("value")
+        label = {
+            "co2": "co2_in", "outdoor_co2": "co2_out",
+            "indoor_temp": "temp_in", "outdoor_temp": "temp_out",
+            "indoor_humidity": "humidity_in", "outdoor_humidity": "humidity_out",
+            "surface_temp": "surface_temp", "wind_speed_kmh": "wind_out",
+            "wind_gust_kmh": "gust_out",
+        }.get(field)
+        suffix = message(lang, "reason_confirming")
+        if not label:
+            return message(lang, "ui_metric_air_quality") + " · " + suffix
+        text = message(lang, "ui_history_metric_" + label)
+        if isinstance(value, (int,float)):
+            if field.endswith("_temp"):
+                reading = t(value)
+            elif field.endswith("co2"):
+                reading = m(value, "ppm", 0)
+            else:
+                reading = m(value, "%" if field.endswith("_humidity") else "km/h")
+            text += " " + reading
+        return text + ". " + suffix
+
     if key == "hourly_reason":
         from .reason_rotation import ORDER
         category, variant = a.get("category"), a.get("variant")
+        if category == "inside_co2" and variant == "critical":
+            return message(lang, "hourly_critical_co2")
         if category in ORDER:
             if variant == "changed":
                 label = {
@@ -678,6 +704,10 @@ def night_args_with_requested_end(
     Local sensor properties use HA's already-loaded zone. A remote legacy
     payload must receive its asynchronously resolved source zone instead.
     """
+    from .night import _local_wall_time
+
+    if "requested_night_end_time" in a:
+        return dict(a)
     prepared = dict(a)
     prepared["requested_night_end_time"] = None
     try:
@@ -687,10 +717,12 @@ def night_args_with_requested_end(
         zone = zone if zone is not None else dt_util.get_default_time_zone()
         if zone is None or start.tzinfo is None:
             return prepared
-        requested_day = start.astimezone(zone).date()
-        requested = datetime.combine(requested_day, time(h, m), tzinfo=zone)
+        local = start.astimezone(zone)
+        if not (0 <= h < 24 and 0 <= m < 60):
+            return prepared
+        requested = _local_wall_time(local, h * 60 + m, end_bound=True)
         if requested.astimezone(timezone.utc) <= start.astimezone(timezone.utc):
-            requested = datetime.combine(requested_day + timedelta(days=1), time(h, m), tzinfo=zone)
+            requested = _local_wall_time(local + timedelta(days=1), h * 60 + m, end_bound=True)
         prepared["requested_night_end_time"] = requested.isoformat()
     except (KeyError, IndexError, ValueError, TypeError, OverflowError):
         pass
@@ -792,6 +824,16 @@ def night_advice_text(
         return ""
     lang = normalize_language(language)
     a = args or {}
+    if key == "night_optional_end":
+        return message(lang, "night_optional_end", end=_clock(a.get("end_time"), lang, display_zone))
+    if key == "night_current_storm":
+        return message(lang, "reason_weather_thunderstorm_danger")
+    if key == "night_current_wind":
+        return message(lang, "room_perspective_reason_strong_wind_makes_an_open_window_unfavorable_right")
+    if key == "night_current_warm":
+        return message(lang, "simple_night_don_t_leave_the_window_open_overnight_it_2")
+    if key == "night_blocked" and a.get("forecast_max_wind_level") == 2 and not a.get("weather_hard_lock"):
+        return message(lang, "night_forecast_wind")
     simpler = _simple_night_text(key, a, lang, display_zone)
     if simpler is not None:
         return simpler

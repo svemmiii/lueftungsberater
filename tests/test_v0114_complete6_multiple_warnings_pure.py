@@ -1,4 +1,4 @@
-"""COMPLETE(6): provider-by-provider NINA clearance of persisted hard locks."""
+"""provider-by-provider NINA clearance of persisted hard locks."""
 from __future__ import annotations
 
 import asyncio

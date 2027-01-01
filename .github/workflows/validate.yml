@@ -62,7 +62,9 @@ jobs:
       - name: Install Home Assistant test stack
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "pytest-homeassistant-custom-component==0.13.363" ruff
+          python -m pip install "pytest-homeassistant-custom-component==0.13.363" ruff "habluetooth==9.0.0"
+          python -m pip check
+          python -c "from habluetooth.util import recover_adapter; assert callable(recover_adapter)"
 
       - name: Validate language packs and fallback
         run: |
@@ -98,7 +100,9 @@ jobs:
       - name: Install Home Assistant 2026.6 test stack
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "pytest-homeassistant-custom-component==0.13.336"
+          python -m pip install "pytest-homeassistant-custom-component==0.13.336" "habluetooth==9.0.0"
+          python -m pip check
+          python -c "from habluetooth.util import recover_adapter; assert callable(recover_adapter)"
       - name: Verify minimum Home Assistant version
         run: |
           python -c "from importlib.metadata import version; assert version('homeassistant') == '2026.6.0', version('homeassistant'); print('homeassistant', version('homeassistant'))"

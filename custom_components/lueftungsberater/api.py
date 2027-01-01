@@ -28,6 +28,7 @@ from .const import (
     RECORDER_RETENTION_DAYS,
     DATA_API_REGISTERED,
     DATA_REMOTE_ACCESS,
+    CONF_WINDOWS,
     CONF_REMOTE_ROOM_SHARE,
     DOMAIN,
     ENTRY_KIND_LOCAL,
@@ -85,6 +86,7 @@ REMOTE_ATTRIBUTE_KEYS = {
     "duration_key",
     "co2_status",
     "co2_data_status",
+    "outdoor_co2_ppm",
     "co2_ppm",
     "temperature_inside",
     "temperature_outside",
@@ -105,6 +107,10 @@ REMOTE_ATTRIBUTE_KEYS = {
     "air_quality_pollutant",
     "air_quality_value",
     "air_quality_values",
+    "air_quality_variants",
+    "air_quality_background",
+    "air_quality_fallback",
+    "outside_fallback",
     "air_quality_unusually_low",
     "air_quality_low_pollutants",
     "indoor_air_quality",
@@ -123,6 +129,7 @@ REMOTE_ATTRIBUTE_KEYS = {
     "rain_local",
     "rain_now_source",
     "rain_forecast_source",
+    "window_open_count", "decision_metrics", "decision_need", "co2_difference", "co2_high_demand", "decision_tradeoff",
     "window_partial_outage",
     "short_term_weather_change",
     "short_term_weather_kind",
@@ -139,6 +146,8 @@ REMOTE_ATTRIBUTE_KEYS = {
     "warning_notice_kind",
     "warning_notice_text",
     "warning_notices",
+    "warning_source_status",
+    "target_temperature_fallback",
     "warning_next_transition_at",
     "official_close_instruction",
     "has_co2",
@@ -260,7 +269,8 @@ def _remote_instances_for_protocol(
                 if isinstance(attrs, dict):
                     attrs_copy = dict(attrs)
                     for additional in ("configured_metrics", "rain_now", "rain_local", "rain_now_source",
-                                       "rain_forecast_source", "window_partial_outage"):
+                                       "rain_forecast_source", "window_partial_outage",
+                                       "window_open_count", "decision_metrics", "decision_need", "co2_difference", "co2_high_demand", "decision_tradeoff"):
                         attrs_copy.pop(additional, None)
                     if attrs_copy.get("night_ventilation_status") in {
                         "short_only",
@@ -439,7 +449,7 @@ def _live_reason(hass, entry, room):
     if not snapshot or not getattr(coordinator, "last_update_success", False):
         return {}
     description = snapshot.values.get("_display_reason")
-    if not description or not snapshot.result or snapshot.result.safety_lock:
+    if snapshot.values.get("_confirming") or not description or not snapshot.result or snapshot.result.safety_lock:
         return {}
     return {
         "reason": reason_text("hourly_reason", description, hass.config.language),
@@ -506,6 +516,20 @@ def _export_attributes(
             for key, value in attrs.items()
             if key in REMOTE_ATTRIBUTE_KEYS
         }
+        if attrs.get("warning_source_status") not in ("unsupported", "country", "partial", "unavailable"):
+            attrs.pop("warning_source_status", None)
+        if attrs.get("target_temperature_fallback") is not True:
+            attrs.pop("target_temperature_fallback", None)
+        outside = attrs.pop("outside_fallback", None)
+        if isinstance(outside, list):
+            attrs["outside_fallback"] = [
+                key for key in ("temp_out", "humidity_out", "co2_out", "wind", "gust") if key in outside
+            ]
+        fallback = attrs.pop("air_quality_fallback", None)
+        if isinstance(fallback, dict):
+            attrs["air_quality_fallback"] = {
+                k: v for k, v in fallback.items() if k in ("o3", "no2", "pm25", "pm10") and v in ("uba", "cams")
+            }
         for name in ("rain_now_source", "rain_forecast_source"):
             if attrs.get(name) not in ("local", "weather", "dwd_station", "dwd_icon", "dwd_radar", "open_meteo"):
                 attrs.pop(name, None)
@@ -642,6 +666,8 @@ def _remote_instances(hass: HomeAssistant) -> list[dict[str, Any]]:
             )
             continue
 
+        age = coordinator.snapshot_age
+        cached = data.cached or not coordinator.last_update_success or age is None or age >= 90
         for remote_instance in upstream:
             source_name = str(remote_instance.get("name") or message(hass.config.language, "ui_assistant_name"))
             display_name = (
@@ -659,7 +685,8 @@ def _remote_instances(hass: HomeAssistant) -> list[dict[str, Any]]:
                     "available": True,
                     "remote": True,
                     "rooms": rooms,
-                    "cached": getattr(data, "cached", False),
+                    "cached": cached,
+                    "snapshot_age": age,
                 }
             )
 
@@ -879,6 +906,11 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
     outside = get_outside_coordinator(hass, entry)
     weather = getattr(getattr(outside, "data", None), "weather", None)
 
+    if not auto_weather and entry.data.get("weather_entity"):
+        for name in ("temperature", "humidity", "wind", "gust"):
+            key = f"source_{name}_outside"
+            sources[key] = sources[key] or entry.data.get("weather_entity")
+
     # Manual outdoor overrides may also be active in auto mode. They are only
     # valid while present in the *current* entry settings; removed overrides
     # must never be resurrected from an advisor's old source_* attributes.
@@ -895,7 +927,7 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
 
     def _ha_source(value):
         return (isinstance(value, str) and
-                value.startswith(("sensor.", "number.", "input_number.")))
+                value.startswith(("sensor.", "number.", "input_number.", "weather.")))
 
     if weather is not None:
         for key, field, metric in (
@@ -905,6 +937,8 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
             ("source_gust_outside", "source_gust", "gust_out"),
             ("source_outdoor_co2", "outdoor_co2_source", "co2_out"),
         ):
+            if _ha_source(sources.get(key)):
+                attrs.setdefault("_local_history", {})[metric] = sources[key]
             candidate = getattr(weather, field, None)
             if metric == "co2_out" and _ha_source(sources.get(key)):
                 _, candidate = outdoor_co2_reading(hass, entry, weather)
@@ -936,6 +970,8 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
             ("source_o3_outside", ("o3", "o3_parts"), "o3_out"),
         ):
             configured = sources.get(key)
+            if _ha_source(configured) and metric in ("o3_out", "no2_out", "pm25_out", "pm10_out"):
+                attrs.setdefault("_local_history", {})[metric] = configured
             candidates = getattr(weather, "air_quality_sources", None) or {}
             active = preferred_air_quality_variant(weather, pollutant_names)
             candidate = candidates.get(active) if active else None
@@ -993,6 +1029,54 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
     attrs["has_window_contacts"] = bool(room_data.get("window_entities"))
     return attrs
 
+def _recording_status(hass, source: str | None) -> str | None:
+    """The recorder filter, not an empty time range, controls source reuse."""
+    if not isinstance(source, str) or not source.startswith(
+        ("sensor.", "number.", "input_number.", "cover.", "binary_sensor.", "weather.", "climate.")
+    ):
+        return None
+    try:
+        from homeassistant.components.recorder import get_instance
+
+        recorder = get_instance(hass)
+        include = getattr(recorder, "entity_filter", None)
+        if include is not None and not include(source):
+            return "excluded"
+        # A climate setpoint is an attribute, not the entity's state.
+        if source.startswith(("climate.", "weather.")):
+            return None
+        return "direct"
+    except (ImportError, KeyError, AttributeError, RuntimeError):
+        return None
+
+
+def _window_history(hass, connection, entry, room):
+    """No disclosure of contacts without read access. Never copy their states."""
+    from .airing import get_tracker
+
+    permissions = getattr(getattr(connection, "user", None), "permissions", None)
+    if permissions is None:
+        return []
+    tracker = get_tracker(hass, entry, room)
+    ids = tracker.windows if tracker else room.data.get(CONF_WINDOWS, ())
+    return [key for key in dict.fromkeys(ids or ())
+            if isinstance(key, str) and key.startswith(("binary_sensor.", "cover."))
+            and permissions.check_entity(key, POLICY_READ) and _recording_status(hass, key) == "direct"]
+
+
+def _external_history(hass, registry, source, hours=720):
+    status = _recording_status(hass, source)
+    if status != "direct":
+        return status
+    record = registry.async_get(source) if hasattr(registry, "async_get") else None
+    if getattr(record, "platform", None) == DOMAIN:
+        if (str(record.unique_id).endswith("_absolute_humidity")
+                and "_history_" not in record.unique_id and hours <= 24 * RECORDER_RETENTION_DAYS):
+            return "direct"
+        return None
+    return "direct"
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "lueftungsberater/history_enable",
@@ -1016,8 +1100,24 @@ async def websocket_history_enable(hass, connection, msg) -> None:
     if any(key != "decision" and (key not in HISTORY_METRICS or not allowed_metric(attrs, key)) for key in requested):
         connection.send_error(msg["id"], "invalid_metrics", "Only configured measurements are allowed")
         return
+    # An admin retry must not bypass a user's recorder filter.
+    requested = [
+        key for key in requested if key == "decision"
+        or not _external_history(hass, er.async_get(hass), attrs.get(HISTORY_METRICS[key][3]))
+    ]
     if entry.entry_id in hass.data.get(DOMAIN, {}).get("history_load_errors", {}):
         connection.send_error(msg["id"], "history_store_readonly", "History preferences are damaged or unreadable")
+        return
+    # The only authority for new persistent recording is the saved dashboard.
+    # A browser (including an unsaved preview) can only repair that selection.
+    choices, hours = hass.data.get(DOMAIN, {}).get("history_plan", {}).get(
+        entry.entry_id, {}).get(selected_room.subentry_id, (set(), 24))
+    requested = [key for key in requested if key in choices and (
+        key == "decision" or not _external_history(
+            hass, er.async_get(hass), attrs.get(HISTORY_METRICS[key][3]),
+            hours.get(key, 24) if isinstance(hours, dict) else hours))]
+    if not requested:
+        connection.send_result(msg["id"], {"enabled": [], "room": selected_room.subentry_id})
         return
     retry = None
     if msg.get("retry"):
@@ -1072,7 +1172,8 @@ def websocket_history_rooms(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "lueftungsberater/history_room_info", vol.Required("entity"): str}
+    {vol.Required("type"): "lueftungsberater/history_room_info", vol.Required("entity"): str,
+     vol.Optional("include_windows", default=False): bool}
 )
 @callback
 def websocket_history_room_info(hass, connection, msg) -> None:
@@ -1145,6 +1246,7 @@ def websocket_history_room_info(hass, connection, msg) -> None:
     connection.send_result(msg["id"], {
         "room": room_id, "room_name": room.title, "enabled": enabled,
         "helpers": helpers, "disabled": disabled,
+        **({"windows": _window_history(hass, connection, entry, room)} if msg.get("include_windows") else {}),
         "recorder_excluded": recorder_excluded,
         "failed": repair.get("rooms", {}).get(room_id, []),
         "failure_reason": repair.get("reason") if room_id in repair.get("rooms", {}) else None,
@@ -1216,16 +1318,33 @@ def websocket_history_metrics(hass, connection, msg) -> None:
     # daily. Their current numeric state is not a durable history source.
     # A selected helper must therefore be enabled regardless of raw values.
     from .recorder_maintenance import _RETAINED_HISTORY_SUFFIXES
+    from .history_bindings import bindings
+
+    tracker = bindings(hass, entry) if getattr(entry, "modified_at", None) else None
     for metric in metrics:
         source = metric.get("source")
+        local = attrs.get("_local_history", {}).get(metric["key"])
+        if (local and not source and _external_history(hass, registry, local) == "direct"
+                and connection.user.permissions.check_entity(local, POLICY_READ)):
+            metric["history_source"] = local
+        if source and "recorder" in getattr(getattr(hass, "config", None), "components", ()):
+            _, periods = hass.data.get(DOMAIN, {}).get("history_plan", {}).get(
+                entry.entry_id, {}).get(room.subentry_id, (set(), 720))
+            hours = periods.get(metric["key"], 720) if isinstance(periods, dict) else periods
+            recording = _external_history(hass, registry, source, hours)
+            if recording:
+                metric["recording"] = recording
+        direct = source or metric.get("history_source")
+        if (tracker and direct and metric.get("recording") != "excluded"
+                and connection.user.permissions.check_entity(direct, POLICY_READ)):
+            tracker.apply(metric, room.subentry_id, direct, hass.states.get(direct), registry)
         if not source:
             metric["helper_required"] = True
             continue
         entity = registry.async_get(source) if hasattr(registry, "async_get") else None
         unique_id = str(getattr(entity, "unique_id", "") or "")
-        # The integration purges retained raw absolute-humidity history after
-        # 20 days, even if the global Recorder retains 30. Tell the card this
-        # source's real lifetime so only a longer selected range needs a helper.
+        # This is the planning horizon for direct reads. The actual history
+        # depends on HA retention and on proof of ownership during cleanup.
         internal = entity is not None and getattr(entity, "platform", None) == DOMAIN
         if (internal and unique_id.endswith("_absolute_humidity")
                 and "_history_" not in unique_id):

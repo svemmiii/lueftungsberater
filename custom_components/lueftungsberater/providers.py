@@ -1,7 +1,7 @@
 """Provider adapters for weather, radar and warning integrations."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
@@ -25,7 +25,7 @@ from homeassistant.util.unit_conversion import (
     TemperatureConverter,
 )
 
-from .warning_language import foreign_all_clear, has_foreign_close_order
+from .warning_language import foreign_all_clear, has_foreign_close_order, plain_text, protection_evidence
 from .warning_policy import assess_official_warning, aware
 from .warning_language import json_infos as _cap_json_infos, action_context as _cap_action_context
 from .location import effective_location
@@ -79,12 +79,8 @@ WEATHER_DANGER_CONDITIONS = {
     "exceptional",
 }
 
-# Window-use thresholds, deliberately separate from DWD warning levels. A severe
-# warning is contextual information; these live values answer the narrower
-# question whether opening a physical window is merely disadvantageous or itself
-# too risky. The hard-lock band starts at heavy-storm mean wind / orkan-like
-# gusts, while the lower bands remain trade-offs that critical indoor air may
-# eventually overrule.
+# Live window-safety thresholds are independent of official warning levels.
+# Only the highest band enforces closure.
 WIND_CAUTION_KMH = 50.0
 GUST_CAUTION_KMH = 65.0
 WIND_DANGER_KMH = 75.0
@@ -114,129 +110,6 @@ WEATHER_WARNING_WORDS = (
     "dauerregen",
     "continuous rain",
 )
-
-CLEAR_WORDS = (
-    "entwarnung",
-    "warnung ist aufgehoben",
-    "warnung wurde aufgehoben",
-    "warnung wird aufgehoben",
-    "die warnung ist aufgehoben",
-    "gefahr ist vorüber",
-    "gefahr ist vorueber",
-    "all-clear",
-    "all clear",
-    "warning has been lifted",
-    "warning lifted",
-)
-
-CLEAR_NEGATIONS = (
-    "noch keine entwarnung",
-    "keine entwarnung",
-    "entwarnung liegt nicht vor",
-    "entwarnung liegt noch nicht vor",
-    "bis zur entwarnung",
-    "bis zur ausdrücklichen entwarnung",
-    "bis zur ausdruecklichen entwarnung",
-    "bis zur abschließenden entwarnung",
-    "bis zur abschliessenden entwarnung",
-    "bis zur aufhebung der warnung",
-    "erst nach entwarnung",
-    "nach erfolgter entwarnung",
-    "auf die entwarnung warten",
-    "entwarnung wurde nicht",
-    "entwarnung wurde noch nicht",
-    "noch nicht entwarnt",
-    "not an all-clear",
-    "no all-clear",
-    "warning has not been lifted",
-)
-
-# Defensive wording guard: these phrases contain the substring "Entwarnung"
-# but do not mean that the affected room can be treated as fully clear. They are
-# intentionally *not* a new warning state; they merely stop substring matching
-# from turning an ambiguous/partial update into a full all-clear.
-CLEAR_QUALIFIERS = (
-    "teilentwarnung",
-    "teil-entwarnung",
-    "teilweise entwarnung",
-    "bedingte entwarnung",
-    "bedingt entwarnt",
-    "entwarnung mit einschränkungen",
-    "entwarnung mit einschraenkungen",
-    "partielle entwarnung",
-    "partial all-clear",
-    "partial all clear",
-    "conditional all-clear",
-    "conditional all clear",
-    "all-clear with restrictions",
-    "all clear with restrictions",
-)
-
-# Official instructions are authoritative. The integration does not second-guess
-# why an authority orders windows/doors closed or ventilation switched off.
-OFFICIAL_CLOSE_ACTIONS = (
-    "fenster und türen schließen",
-    "fenster und tueren schliessen",
-    "fenster und türen geschlossen halten",
-    "fenster und tueren geschlossen halten",
-    "fenster und türen weiterhin geschlossen halten",
-    "fenster und tueren weiterhin geschlossen halten",
-    "halten sie fenster und türen geschlossen",
-    "halten sie fenster und tueren geschlossen",
-    "schließen sie fenster und türen",
-    "schliessen sie fenster und tueren",
-    "schließen sie vorsorglich fenster",
-    "schliessen sie vorsorglich fenster",
-    "vorsorglich fenster",
-    "fenster geschlossen halten",
-    "fenster geschlossen lassen",
-    "fenster und türen geschlossen lassen",
-    "fenster und tueren geschlossen lassen",
-    "fenster schließen",
-    "fenster schliessen",
-    "türen und fenster schließen",
-    "tueren und fenster schliessen",
-    "dachfenster schließen",
-    "dachfenster schliessen",
-    "close skylights",
-    "lüftungs- und klimaanlagen ab",
-    "luftungs- und klimaanlagen ab",
-    "lüftungsanlage abschalten",
-    "luftungsanlage abschalten",
-    "lüftungsanlagen abschalten",
-    "lüftungsanlage ausschalten",
-    "luftungsanlage ausschalten",
-    "lüftungsanlagen ausschalten",
-    "luftungsanlagen ausschalten",
-    "lüftung ausschalten",
-    "luftung ausschalten",
-    "klimaanlage ausschalten",
-    "klimaanlagen ausschalten",
-    "frischluftzufuhr vermeiden",
-    "frischluftzufuhr abschalten",
-    "außenluftzufuhr abschalten",
-    "aussenluftzufuhr abschalten",
-    "luftungsanlagen abschalten",
-    "lüftung abschalten",
-    "luftung abschalten",
-    "klimaanlage abschalten",
-    "klimaanlagen abschalten",
-    "außenluftzufuhr vermeiden",
-    "aussenluftzufuhr vermeiden",
-    "keep windows and doors closed",
-    "keep windows closed",
-    "keep doors and windows closed",
-    "shut windows",
-    "shut the windows",
-    "close windows and doors",
-    "close the windows",
-    "turn off ventilation",
-    "switch off ventilation",
-    "turn off air conditioning",
-    "switch off air conditioning",
-    "avoid outdoor air intake",
-)
-
 
 _LOGGER = logging.getLogger(__name__)
 HOURLY_FORECAST_CACHE_MAX_AGE = timedelta(minutes=15)
@@ -270,6 +143,7 @@ class WeatherAssessment:
     # source (for example a local gust sensor while weather.* is unavailable).
     weather_danger_sources: set[str] = field(default_factory=set)
     source_entities: set[str] = field(default_factory=set)
+    local_fallbacks: tuple[str, ...] = ()
     source_temperature: str | None = None
     source_humidity: str | None = None
     source_wind: str | None = None
@@ -286,6 +160,7 @@ class WeatherAssessment:
     provider_station_id: str | None = None
     provider_station_name: str | None = None
     provider_station_distance_km: float | None = None
+    sample_times: dict[str, datetime] = field(default_factory=dict, repr=False)
     measurement_sources: dict[str, dict[str, Any]] = field(default_factory=dict)
     outdoor_co2_ppm: float | None = None
     outdoor_co2_source: str | None = None
@@ -352,6 +227,8 @@ class WarningAssessment:
     # Kept separate from display/legacy IDs so existing configurations and
     # persisted windows remain readable after an update.
     warning_cap_identities: dict[str, set[str]] = field(default_factory=dict)
+    pending_manual_updates: set[tuple[str, str]] = field(default_factory=set)
+    manual_withdrawals: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     retired_cap: set[tuple[str, str, str]] = field(default_factory=set)
     # Collision-safe per-hazard identities; never keyed by the short warning ID.
     # Two CAP senders can issue the same ID within one NINA provider.
@@ -363,6 +240,7 @@ class WarningAssessment:
     # Unresolved partial/future withdrawal: do not treat a reachable feed as
     # proof that ALL previously stored window hazards were cancelled.
     warning_ambiguous_clear: bool = False
+    uncertain_alerts: set[tuple[str, str]] = field(default_factory=set)
     source_nina_entity: str | None = None
     source_weather_entity: str | None = None
     # Timestamp of the last provider evidence that actually contained the hard
@@ -376,6 +254,47 @@ class WarningAssessment:
     provider_error: str | None = None
     provider_region_ars: str | None = None
     provider_active_sources: list[str] = field(default_factory=list)
+    nina_details_missing: bool = False
+
+    def flag_uncertainty(self, record, source, now):
+        """Limit an independent CAP alert's ambiguity to its own identity."""
+        if (source and record.warning_id and record.sender and record.issued_at
+                and record.issued_at <= now and not record.references
+                and str(record.msg_type).casefold() == "alert" and not record.timing_uncertain):
+            self.uncertain_alerts.add((source, record.warning_id))
+        else:
+            self.warning_ambiguous_clear = True
+
+    def finish_uncertainty(self):
+        if self.warning_ambiguous_clear:
+            self.uncertain_alerts.clear()
+        elif self.uncertain_alerts:
+            self.warning_ambiguous_clear = True
+
+    def clearance_references(
+        self, record: AutoWarningRecord, now: datetime,
+    ) -> tuple[set[str], dict[str, set[str]]] | None:
+        """Keep legacy IDs separate from verified CAP revisions."""
+        domain = record.provider_domain
+        reference = record.references
+        nina = domain in {"manual_warning", "nina"} or domain.startswith("nina_auto")
+        if nina and reference and (getattr(record, "sender", None) or record.issued_at):
+            verified = _sourced_cap_reference_identities(reference, envelope=record, now=now)
+            if verified:
+                return set(verified), verified
+            self.warning_ambiguous_clear = True
+            self.warning_notices.append({
+                "id": record.warning_id, "wind": False, "hard_lock": False,
+                "level": "", "interpretation_uncertain": True,
+            })
+            return None
+        ids = _sourced_warning_reference_ids(
+            reference, message_id=record.warning_id, provider_domain=domain,
+        )
+        signatures = {} if nina else _sourced_cap_reference_identities(
+            reference, message_id=record.warning_id, provider_domain=domain,
+        )
+        return ids or {record.warning_id}, signatures
 
 
 def _float(value: Any) -> float | None:
@@ -577,14 +496,7 @@ def _air_quality_ugm3(state: State | None) -> float | None:
 
 
 def _air_quality_class(kind: str, value: float) -> str:
-    """Classify one physical pollutant without duplicating sensor scales.
-
-    Local raw-sensor normalization already owns the substance-specific scales
-    for PM, NO2 and O3 (including their ppb/ppm ``*_parts`` forms). Reuse that
-    shared classifier first so newly supported physical representations cannot
-    be accepted by ``air_sensors`` and then silently dropped here. Keep the
-    small provider table only as a fallback for provider-only kinds such as SO2.
-    """
+    """Classify a pollutant on its original measurement scale."""
     shared = classify_absolute(kind, value)
     if shared != "unknown":
         return shared
@@ -710,6 +622,16 @@ def _forecast_temperature_to_celsius(value: Any, unit: str | None) -> float | No
         # Unknown/foreign units are unusable. Treating them as Celsius can turn
         # a provider metadata bug into an absurd night-ventilation decision.
         return None
+
+
+def _local_temperature(hass, entity_id):
+    """Validate in Celsius, retaining the native unit for the selected sensor."""
+    value = state_number(hass, entity_id).value
+    state = hass.states.get(entity_id)
+    if value is None or state is None:
+        return None
+    celsius = _forecast_temperature_to_celsius(value, state.attributes.get("unit_of_measurement"))
+    return value if celsius is not None and -100 <= celsius <= 100 else None
 
 
 def _normalize_hourly_forecast(
@@ -1045,7 +967,7 @@ def _local_station_air_quality(
     for kind, entity_id in configured.items():
         if not entity_id:
             continue
-        reading = concentration_ugm3(hass, entity_id)
+        reading = concentration_ugm3(hass, entity_id, kind='pm25' if kind == 'pm2_5' else kind)
         if reading.value is None:
             continue
         values[kind] = reading.value
@@ -1129,7 +1051,7 @@ def _apply_local_weather_overrides(
     humidity_override = _manual_override(entry, CONF_OUTDOOR_HUMIDITY)
     if temp_override:
         result.source_entities.add(temp_override)
-        local = state_number(hass, temp_override, minimum=-100.0, maximum=150.0).value
+        local = _local_temperature(hass, temp_override)
         if local is not None:
             result.temperature = local
             result.source_temperature = temp_override
@@ -1218,6 +1140,21 @@ def _apply_local_air_quality(
     result.local_station_values.update(local_relative_values)
 
 
+def _mark_local_fallbacks(entry: ConfigEntry, result: WeatherAssessment) -> None:
+    if result.temperature is None:
+        result.source_temperature = _manual_override(entry, CONF_OUTDOOR_TEMP) or result.source_temperature
+    if result.humidity is None:
+        result.source_humidity = _manual_override(entry, CONF_OUTDOOR_HUMIDITY) or result.source_humidity
+    result.local_fallbacks = tuple(
+        key for key, option, source, value in (
+            ("temp_out", CONF_OUTDOOR_TEMP, result.source_temperature, result.temperature),
+            ("humidity_out", CONF_OUTDOOR_HUMIDITY, result.source_humidity, result.humidity),
+            ("wind", CONF_OUTDOOR_WIND, result.source_wind, result.wind_speed_kmh),
+            ("gust", CONF_OUTDOOR_GUST, result.source_gust, result.wind_gust_kmh),
+        ) if value is not None and (local := _manual_override(entry, option)) and source != local
+    )
+
+
 def _apply_live_weather_safety(
     result: WeatherAssessment,
     condition: str,
@@ -1228,7 +1165,7 @@ def _apply_live_weather_safety(
     wind_kmh = result.wind_speed_kmh or 0.0
     gust_kmh = result.wind_gust_kmh or 0.0
     # Wind-only hard locks require an official, location-matched warning.
-    hard_live_weather = condition == "hail"
+    hard_live_weather = condition in {"hail", "ice-pellets"}
     danger_live_weather = bool(
         condition in WEATHER_DANGER_CONDITIONS
         or wind_kmh >= WIND_DANGER_KMH
@@ -1238,16 +1175,9 @@ def _apply_live_weather_safety(
         result.weather_danger = True
         result.weather_caution = False
         result.weather_hard_lock = hard_live_weather
-        # A persistent hard window lock must attribute only the measurements
-        # that actually crossed a HARD threshold. If hail is the hard cause
-        # while a separate gust is merely in the caution/danger band, that
-        # lower gust must not inherit an hour-long hard safety fallback after
-        # the hail report clears. This changes provenance only, not thresholds
-        # or the existing current weather recommendation.
-        if condition_source and (
-            condition == "hail" if hard_live_weather
-            else condition in WEATHER_DANGER_CONDITIONS
-        ):
+        # Persist only sources that crossed their own hard threshold. A moderate
+        # gust must not inherit the hold time of a concurrent hail warning.
+        if condition_source and (hard_live_weather or condition in WEATHER_DANGER_CONDITIONS):
             result.weather_danger_sources.add(condition_source)
         if result.source_wind and wind_kmh >= (
             WIND_HARD_LOCK_KMH if hard_live_weather else WIND_DANGER_KMH
@@ -1259,6 +1189,8 @@ def _apply_live_weather_safety(
             result.weather_danger_sources.add(result.source_gust)
         if condition in {"lightning", "lightning-rainy"}:
             result.weather_reason_key = "weather_thunderstorm_danger"
+        elif condition == "ice-pellets":
+            result.weather_reason_key = "weather_ice_pellets_danger"
         elif condition == "hail":
             result.weather_reason_key = "weather_hail_danger"
         elif condition == "exceptional":
@@ -1315,6 +1247,10 @@ def _automatic_weather_assessment(
         result.source_wind = data.safety_source_key if data.wind_speed_kmh is not None else None
         result.source_gust = data.safety_source_key if data.wind_gust_kmh is not None else None
         result.air_quality_values = dict(data.air_quality_values)
+        result.sample_times = {**getattr(data, "air_quality_updated_at", {}),
+                               **getattr(data, "air_quality_observed_at", {})}
+        result.sample_times["outdoor_co2"] = (getattr(data, "outdoor_co2_observed_at", None)
+                                               or getattr(data, "outdoor_co2_updated_at", None))
         result.air_quality_sources = dict(data.air_quality_sources)
         worst_class = "unknown"
         worst_kind = None
@@ -1332,7 +1268,8 @@ def _automatic_weather_assessment(
             result.air_quality_unit = "µg/m³"
             result.air_quality_measurement_type = "mass"
         condition = str(data.condition or "")
-        result.rain_now = bool((data.precipitation or 0.0) > 0 or condition in RAIN_CONDITIONS)
+        hailstorm = condition == "hail" and data.measurement_sources.get("condition", {}).get("provider") == "dwd_station"
+        result.rain_now = bool((data.precipitation or 0.0) > 0 or condition in RAIN_CONDITIONS or hailstorm)
         if condition == "pouring":
             result.weather_reason_key = "weather_heavy_rain_current"
 
@@ -1346,17 +1283,20 @@ def _automatic_weather_assessment(
     result.forecast_next_retry = forecast_diagnostics["next_retry"]
 
     if data is not None and (data.precipitation is not None or condition):
-        field_name = "condition" if condition in RAIN_CONDITIONS and not data.precipitation else "precipitation"
+        field_name = "condition" if (condition in RAIN_CONDITIONS or hailstorm) and not data.precipitation else "precipitation"
         measurement = data.measurement_sources.get(field_name) or {}
         provider = measurement.get("provider") if isinstance(measurement, dict) else None
         result.rain_now_source = provider if provider in {"dwd_station", "dwd_icon", "open_meteo"} else "weather"
     _apply_local_weather_overrides(hass, entry, result)
+    _mark_local_fallbacks(entry, result)
     _apply_local_air_quality(hass, entry, result)
     _apply_live_weather_safety(
         result,
         condition,
         condition_source=(data.safety_source_key if data is not None else None),
     )
+    if data is not None and hailstorm:
+        result.weather_reason_key = "weather_hailstorm_danger"
 
     now = dt_util.now()
     now_key = now.astimezone(timezone.utc)
@@ -1467,7 +1407,7 @@ def weather_assessment(
     )
 
     local_temperature = (
-        state_number(hass, temp_override, minimum=-100.0, maximum=150.0).value
+        _local_temperature(hass, temp_override)
         if temp_override
         else None
     )
@@ -1601,8 +1541,8 @@ def weather_assessment(
         wind_unit = state.attributes.get("wind_speed_unit")
         wind = _wind_to_kmh(state.attributes.get("wind_speed"), wind_unit)
         gust = _wind_to_kmh(state.attributes.get("wind_gust_speed"), wind_unit)
-        result.wind_speed_kmh = wind if wind is not None and wind > 0 else None
-        result.wind_gust_kmh = gust if gust is not None and gust > 0 else None
+        result.wind_speed_kmh = wind if wind is not None and wind >= 0 else None
+        result.wind_gust_kmh = gust if gust is not None and gust >= 0 else None
         if result.wind_speed_kmh is not None:
             result.source_wind = weather_entity_id
         if result.wind_gust_kmh is not None:
@@ -1627,6 +1567,7 @@ def weather_assessment(
             result.source_gust = local_gust_id
 
     _read_local_rain(hass, entry, result)
+    _mark_local_fallbacks(entry, result)
     _apply_live_weather_safety(result, condition, condition_source=weather_entity_id)
 
     if not weather_available:
@@ -1797,13 +1738,30 @@ def _cap_identity_signature(sender: Any, sent: Any) -> str:
 
 
 def _sourced_cap_reference_identities(
-    value: Any, *, message_id: str = "", provider_domain: str = ""
+    value: Any, *, message_id: str = "", provider_domain: str = "",
+    envelope=None, now: datetime | None = None,
 ) -> dict[str, set[str]]:
-    """Return full sender+sent CAP evidence scoped to the reference source.
-
-    An ID-only source match is not sufficient for a CAP cancellation when two
-    authorities share an identifier inside the same provider (e.g. MoWaS).
-    """
+    """Parse CAP references or verify them against the issuing message."""
+    if envelope is not None:
+        issued = aware(getattr(envelope, "issued_at", None))
+        sender = getattr(envelope, "sender", None)
+        effective = aware(getattr(envelope, "effective", None))
+        expires = aware(getattr(envelope, "expires", None))
+        now = now or dt_util.utcnow()
+        if (not sender or not issued or issued > now or getattr(envelope, "timing_uncertain", False)
+                or (effective and effective > now) or (expires and expires <= now)):
+            return {}
+        refs = _sourced_cap_reference_identities(
+            value, message_id=envelope.warning_id, provider_domain=envelope.provider_domain,
+        )
+        verified = {}
+        for ident, signatures in refs.items():
+            for signature in signatures:
+                author, _, prior = signature.partition("\x1f")
+                sent = aware(prior)
+                if author == sender and sent and sent < issued:
+                    verified.setdefault(ident, set()).add(signature)
+        return verified
     found: dict[str, set[str]] = {}
     if isinstance(value, (list, tuple, set)):
         for item in value:
@@ -1843,150 +1801,48 @@ def _is_ambiguous_clear_update(text: str, message_type: str = "") -> bool:
     low = " ".join(str(text).lower().split())
     if str(message_type).strip().lower() == "cancel":
         return False
-    return bool(
-        any(phrase in low for phrase in CLEAR_QUALIFIERS)
-        or re.search(
-            r"\bwarnung[^.!?]{0,70}\bwird\b[^.!?]{0,70}\baufgehoben\b"
-            r"[^.!?]{0,60}\b(?:sobald|wenn|falls|erst|zukünftig)\b",
-            low,
-        )
-    )
-
-
-def _is_clear_warning(text: str) -> bool:
-    """Only accept an affirmative, completed all-clear, not future references.
-
-    A live warning often instructs people to keep precautions *until* an
-    all-clear.  The bare noun in a description is never evidence of a cancel.
-    """
-    low = " ".join(str(text).lower().split())
-    if any(word in low for word in CLEAR_QUALIFIERS + CLEAR_NEGATIONS):
-        return False
-    if re.search(r"(?:keine|keinerlei|noch nicht|nicht)[^.!?]{0,65}entwarnung", low):
-        return False
-    if re.search(r"entwarnung[^.!?]{0,65}(?:nicht|erst|ausstehend|offen|erfolgt noch)", low):
-        return False
-    if re.search(r"(?:bis zur|erst nach|bis zu einer|warten auf|sobald)[^.!?]{0,100}entwarnung", low):
-        return False
-    # A planned or conditional lifting is NOT a completed all-clear.
-    if re.search(
-        r"\b(?:warnung|gefahr)[^.!?]{0,70}\b(?:wird|soll|kann|würde)\b"
-        r"[^.!?]{0,70}\b(?:aufgehoben|beendet|entwarnt)\b"
-        r"[^.!?]{0,60}\b(?:sobald|wenn|falls|nachdem|erst|zukünftig)\b",
-        low,
+    if str(message_type).casefold() != "update" and not re.search(
+        r"\b(?:warnung|teil-?entwarnung|entwarnt|aufgehoben|all[- ]clear|(?:bedingte|teilweise|partielle) entwarnung)\b|^entwarnung\b", low
     ):
         return False
-    if re.search(
-        r"\b(?:warnung|gefahr)[^.!?]{0,60}\b(?:soll|kann|würde)\b"
-        r"[^.!?]{0,70}\b(?:aufgehoben|beendet|entwarnt)\b",
-        low,
-    ):
-        return False
-    if re.search(
-        r"\b(?:warnung|gefahr)[^.!?]{0,70}\baufgehoben\b"
-        r"[^.!?]{0,60}\b(?:sobald|wenn|falls|nachdem|erst|zukünftig)\b",
-        low,
-    ):
-        return False
-    # The word at the END of a description is not evidence of an all-clear:
-    # "Wir informieren Sie nach der Entwarnung" is still an active warning.
-    # Dedicated all-clear headlines are handled separately by the caller.
-    if re.fullmatch(r"(?:entwarnung|all[- ]clear)", low):
-        return True
-    return (any(word in low for word in STRONG_CLEAR_WORDS)
-        or bool(re.search(
-            r"(?:es wurde|hiermit wird|wir geben|die behörde gibt)\s+(?:ausdrücklich\s+)?entwarnung(?:\s+gegeben|\s+erteilt)?\b"
-            r"|\bentwarnung\s+(?:wurde\s+)?(?:gegeben|erteilt|ausgesprochen)\b"
-            r"|\bkeine\s+gefahr\s+mehr\b",
-            low,
-        ))
-        or foreign_all_clear(low))
+    return _is_clear_warning(low, conflicts_only=True)
 
 
-# A strong all-clear is allowed to beat stale action text copied from the old
-# warning. NINA/MoWaS cancellation pages can keep the former "Fenster schließen"
-# recommendation even though the warning itself explicitly says it is lifted.
-# The bare word "Entwarnung" is intentionally *not* strong enough for this.
-STRONG_CLEAR_WORDS = (
-    "warnung ist aufgehoben",
-    "warnung wurde aufgehoben",
-    "warnung wird aufgehoben",
-    "die warnung ist aufgehoben",
-    "gefahr ist vorüber",
-    "gefahr ist vorueber",
-    "warning has been lifted",
-    "warning lifted",
+# Match a complete declaration in one CAP field. A quoted fragment, question
+# or conditional clause cannot override an explicit order to close windows.
+STRONG_CLEAR_WORDS = re.compile(
+    r"(?:(?:die )?warnung (?:ist|wurde|wird) aufgehoben(?: worden)?"
+    r"|(?:die )?gefahr ist vor(?:über|ueber)|(?:the )?warning (?:has been )?lifted)"
 )
+
+
+def _is_clear_warning(text: str, *, strong_only: bool = False, conflicts_only: bool = False) -> bool:
+    low = " ".join(str(text).lower().split())
+    conflict = foreign_all_clear(low, conflicts_only=True)
+    if conflicts_only:
+        return conflict
+    if not low or conflict:
+        return False
+    statements = [part.strip() for part in re.split(r"[.!]+", low) if part.strip()]
+    for part in statements:
+        if STRONG_CLEAR_WORDS.fullmatch(part) or foreign_all_clear(part):
+            continue
+        if not strong_only and re.fullmatch(
+            r"(?:es wurde|hiermit wird|wir geben|die behörde gibt) (?:ausdrücklich )?entwarnung(?: gegeben| erteilt)?"
+            r"|entwarnung (?:wurde )?(?:gegeben|erteilt|ausgesprochen)"
+            r"|(?:es besteht )?keine gefahr mehr|entwarnung|all[- ]clear", part,
+        ):
+            continue
+        return False
+    return bool(statements)
 
 
 def _is_strong_clear_warning(text: str, message_type: str = "") -> bool:
-    """Return whether an explicit full cancellation is present."""
-    if str(message_type).strip().lower() == "cancel":
-        return True
-    if not _is_clear_warning(text):
-        return False
-    low = " ".join(str(text).lower().split())
-    return any(word in low for word in STRONG_CLEAR_WORDS) or foreign_all_clear(low)
+    return str(message_type).strip().lower() == "cancel" or _is_clear_warning(text, strong_only=True)
 
 
-# MoWaS supplies standard action texts but warning centres may edit them or add
-# free text. Match the small semantic core instead of maintaining dozens of
-# complete sentence variants. Patterns are deliberately sentence-bounded.
-OFFICIAL_CLOSE_PATTERNS = (
-    re.compile(
-        r"(?:schließ(?:en|t)|schliess(?:en|t))[^.!?\n]{0,100}"
-        r"(?:dachfenster|fenster|türen|tueren)"
-    ),
-    re.compile(
-        r"(?:dachfenster|fenster|türen|tueren)[^.!?\n]{0,120}"
-        r"(?:schließ(?:en|t)|schliess(?:en|t)|geschlossen(?:\s+(?:halten|lassen|bleiben))?)"
-    ),
-    re.compile(
-        r"(?:lüftungs-?\s*und\s*klimaanlagen|luftungs-?\s*und\s*klimaanlagen|"
-        r"belüftung|belueftung|lüftungsanlagen?|luftungsanlagen?|lüftung|luftung|"
-        r"klimaanlagen?|frischluftzufuhr|außenluftzufuhr|aussenluftzufuhr)"
-        r"[^.!?\n]{0,120}(?:abschalt|ausschalt|ausgeschaltet|abgeschaltet|\bab\b|vermeid)"
-    ),
-    re.compile(
-        r"(?:vermeid|abschalt|ausschalt)[^.!?\n]{0,100}"
-        r"(?:frischluftzufuhr|außenluftzufuhr|aussenluftzufuhr|belüftung|belueftung|"
-        r"lüftungsanlagen?|luftungsanlagen?|lüftung|luftung|klimaanlagen?)"
-    ),
-)
-
-# Phrases which explicitly release the close/ventilation restriction. They stop
-# a flexible pattern from turning an all-clear sentence into a new hard lock.
-CLOSE_RELEASE_PATTERNS = (
-    re.compile(r"(?:fenster|türen|tueren)[^.!?\n]{0,100}(?:wieder|erneut)[^.!?\n]{0,30}(?:öffnen|oeffnen|geöffnet|geoeffnet)"),
-    re.compile(r"(?:fenster|türen|tueren)[^.!?\n]{0,100}nicht mehr[^.!?\n]{0,50}(?:geschlossen|schließen|schliessen)"),
-    re.compile(r"(?:fenster|türen|tueren)[^.!?\n]{0,80}(?:müssen|muessen|brauchen)[^.!?\n]{0,30}nicht[^.!?\n]{0,40}(?:geschlossen|schließen|schliessen)"),
-    re.compile(r"(?:fenster|türen|tueren)[^.!?\n]{0,80}nicht[^.!?\n]{0,25}(?:schließen|schliessen|geschlossen\s+(?:halten|lassen|bleiben))"),
-    re.compile(r"(?:geschlossen|schließen|schliessen)[^.!?\n]{0,80}nicht mehr[^.!?\n]{0,40}(?:erforderlich|nötig|noetig|notwendig)"),
-    re.compile(r"(?:lüftung|luftung|belüftung|belueftung|klimaanlagen?)[^.!?\n]{0,100}(?:wieder|erneut)[^.!?\n]{0,30}(?:einschalten|eingeschaltet)"),
-    re.compile(r"(?:lüftung|luftung|belüftung|belueftung|klimaanlagen?)[^.!?\n]{0,80}(?:müssen|muessen|brauchen)[^.!?\n]{0,30}nicht[^.!?\n]{0,40}(?:aus|abgeschaltet|ausgeschaltet)"),
-)
-
-
-def _matches_close_instruction(text: str) -> bool:
-    """Recognise real-world close/ventilation instructions conservatively."""
-    low = " ".join(str(text).lower().split())
-    if not low:
-        return False
-
-    if has_foreign_close_order(low):
-        return True
-
-    # Existing exact phrases remain a cheap and transparent first layer, but a
-    # release statement in the same sentence always wins over a substring hit.
-    sentences = [part.strip() for part in re.split(r"[.!?\n]+", low) if part.strip()]
-    for sentence in sentences:
-        if any(pattern.search(sentence) for pattern in CLOSE_RELEASE_PATTERNS):
-            continue
-        if _contains_any(sentence, OFFICIAL_CLOSE_ACTIONS):
-            return True
-        if any(pattern.search(sentence) for pattern in OFFICIAL_CLOSE_PATTERNS):
-            return True
-    return False
+def _matches_close_instruction(text: str, *, include_prohibitions: bool = True) -> bool:
+    return has_foreign_close_order(text, include_german=True, include_prohibitions=include_prohibitions)
 
 
 def _has_official_close_instruction(actions: str, description: str = "") -> bool:
@@ -2025,39 +1881,90 @@ def _evaluate_air_warning(
     description: str,
     actions: str,
     message_type: str = "",
-) -> str:
-    """Return none/danger/clear from official action and cancellation text.
-
-    A *strong* full cancellation (or CAP ``Cancel`` when a provider exposes it)
-    is checked first because real NINA cancellation payloads can retain the old
-    protective action text. A bare/ambiguous "Entwarnung" does not get that
-    privilege: an explicit current close instruction still wins there. Qualified
-    or negated all-clears are rejected by ``_is_clear_warning``.
-    """
-    alltext = " ".join((headline, description, actions)).lower()
-    headline_low = " ".join(str(headline).lower().split())
-    explicit_clear_headline = bool(
+    *,
+    event: str = "",
+    cap=None,
+    coded: bool | None = None,
+    now: datetime | None = None,
+) -> str | tuple[str, bool]:
+    """Keep the original order available until CAP evidence has been reconciled."""
+    if str(message_type).strip().casefold() == "cancel":
+        return ("clear", False) if cap is not None else "clear"
+    codes = getattr(cap, "response_types", ())
+    values = codes if isinstance(codes, (list, tuple)) else (codes,)
+    responses = {str(code).strip().casefold() for code in values if code}
+    fields = (headline, event, description, actions)
+    conflict = any(_is_clear_warning(text, conflicts_only=True) for text in fields if text)
+    if coded and "allclear" not in responses:
+        if str(message_type).casefold() == "update" and (
+            _is_clear_warning(headline) or _is_strong_clear_warning(description)
+        ):
+            return "none", True
+        return "danger", conflict
+    described_order = any(_matches_close_instruction(text) for text in fields[:3])
+    instructed = _matches_close_instruction(actions)
+    order = described_order or instructed
+    if described_order and not instructed and ("allclear" in responses or _is_clear_warning(headline)):
+        # A ban quoted in a withdrawal is disputed evidence, not a new order.
+        if not any(_matches_close_instruction(text, include_prohibitions=False) for text in fields[:3]):
+            return ("none", True) if cap is not None else "none"
+    if instructed and (not _matches_close_instruction(actions, include_prohibitions=False) or re.search(
+        r"\b(?:weiterhin|nach wie vor|bis auf weiteres|erneut|until further notice|still|continue to)\b",
+        actions.casefold(),
+    )):
+        conflict = True
+    headline_low = " ".join(headline.lower().split())
+    title_clear = bool(
         re.match(r"^(?:entwarnung|all[- ]clear)\s*[:–-]\s*\S", headline_low)
-    ) and not any(word in headline_low for word in CLEAR_QUALIFIERS + CLEAR_NEGATIONS)
-    # An isolated headline like "Entwarnung" is not proof that a simultaneous
-    # explicit instruction to KEEP the windows closed has been withdrawn.
-    # The strong/full cancellation and structured CAP Cancel cases still win
-    # over actions copied from the previous warning.
+        and re.fullmatch(r"(?:gefahr vor(?:über|ueber)[.!]?)?", description.strip().lower())
+    )
+    # A complete withdrawal can contain an old, copied instruction. A sentence
+    # embedded in a new hazard description cannot establish that withdrawal.
+    strong = title_clear or _is_strong_clear_warning(description or headline)
+    if strong and not conflict and not described_order:
+        status = "clear"
+    elif order:
+        status = "danger"
+    elif not conflict and any(_is_clear_warning(field) for field in fields if field):
+        status = "clear"
+    else:
+        status = "none"
+    if cap is None:
+        return status
+    if (status == "danger" and not conflict and not described_order and not coded
+            and not message_type and "entwarnung:" in headline_low
+            and _unlinked_withdrawal(cap)):
+        return "none", True
+    if responses:
+        if order and responses != {"none"} and not (coded and "allclear" in responses):
+            return "danger", status == "clear" or "allclear" in responses
+        if "allclear" in responses:
+            if (responses != {"allclear"} or conflict or described_order
+                    or _matches_close_instruction(getattr(cap, "additional_instruction", ""))
+                    or str(message_type).casefold() != "update"):
+                return "none", True
+            refs = _sourced_cap_reference_identities(cap.references, envelope=cap, now=now)
+            return ("clear", False) if refs else ("none", True)
+        if status == "clear" and responses != {"none"}:
+            return "none", True
+    return status, conflict and status != "danger"
 
-    if _is_strong_clear_warning(alltext, message_type) or explicit_clear_headline:
-        return "clear"
 
-    if _has_official_close_instruction(actions, description):
-        return "danger"
-
-    if _is_clear_warning(alltext):
-        return "clear"
-
-    # No direct close/outdoor-air instruction means the official warning is
-    # outside this integration's remit. Weather and measured air quality are
-    # still evaluated independently by their dedicated paths.
-    return "none"
-
+def _unlinked_withdrawal(record: AutoWarningRecord) -> bool:
+    """HA can omit CAP references while retaining the withdrawn instructions."""
+    if record.msg_type or record.references or not record.warning_id.startswith("mow."):
+        return False
+    title = plain_text(record.headline).casefold()
+    subject = re.search(r"(?:^|: )entwarnung: (.+)$", title)
+    if not subject:
+        return False
+    body = plain_text(record.description).casefold()
+    return bool(
+        f'"{subject[1]}"' in body
+        and re.search(r"\b\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2}\b", body)
+        and any(STRONG_CLEAR_WORDS.fullmatch(part.strip()) for part in re.split(r"[.!]+", body))
+        and not _matches_close_instruction(body)
+    )
 
 
 def _optional_entity_registry(hass: HomeAssistant):
@@ -2079,8 +1986,55 @@ def _nina_details_bucket(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
     return hass.data.setdefault(DOMAIN, {}).setdefault("nina_details_cache", {})
 
 
-async def async_refresh_nina_details(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Refresh NINA details without failing open during provider outages.
+def _nina_identity(attributes) -> str | None:
+    """Distinguish a missing legacy ID from conflicting IDs."""
+    values = set()
+    for key in ("id", "identifier"):
+        value = attributes.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            return None
+        if value.strip():
+            values.add(value.strip())
+    return next(iter(values), "") if len(values) <= 1 else None
+
+
+def _align_nina_slots(hass: HomeAssistant, entry: ConfigEntry, entity_ids) -> None:
+    """Match the complete slot snapshot before a displaced record is pruned."""
+    bucket = _nina_details_bucket(hass)
+    if not bucket:
+        return
+    prefix = f"{entry.entry_id}:"
+    slots = [key for key in entity_ids if key.startswith("binary_sensor.")]
+    records = {}
+    for slot in slots:
+        record = bucket.get(prefix + slot)
+        if record and (warning_id := record.get("warning_id")):
+            records[warning_id] = record
+    for slot in slots:
+        state = hass.states.get(slot)
+        if state is None or state.state != "on":
+            continue
+        key = prefix + slot
+        identity = _nina_identity(state.attributes)
+        record = records.get(identity)
+        if not record or bucket.get(key, {}).get("warning_id") == identity:
+            continue
+        details = record.get("details")
+        if not isinstance(details, dict) or _nina_identity(details) not in ("", identity):
+            continue
+        if any(state.attributes.get(k) and details.get(k) and state.attributes[k] != details[k]
+               for k in ("sender", "sent")):
+            continue
+        # The original expiry and cache age still apply while details reload.
+        bucket[key] = {**record, "moved": True}
+
+
+async def async_refresh_nina_details(
+    hass: HomeAssistant, entry: ConfigEntry, *, retry_new: bool = False
+) -> tuple[bool, bool]:
+    """Return whether details changed and whether HA answered for a different ID.
 
     Five minutes is the normal refresh TTL. If NINA temporarily becomes
     unavailable, keep the last *known active* warning details for at most one
@@ -2088,13 +2042,13 @@ async def async_refresh_nina_details(hass: HomeAssistant, entry: ConfigEntry) ->
     ``unknown``/``unavailable`` state is not an all-clear.
     """
     if warning_mode(entry) == WARNING_SOURCE_AUTO:
-        return
+        return False, False
     source = entry.data.get(CONF_WARNING_SOURCE)
     if not isinstance(source, str) or not source or source == WARNING_SOURCE_NONE:
-        return
+        return False, False
     source_entry = hass.config_entries.async_get_entry(source)
     if source_entry is None or source_entry.domain != "nina":
-        return
+        return False, False
 
     entity_ids = _config_entry_entities(hass, source_entry.entry_id)
     active: dict[str, str] = {}
@@ -2109,9 +2063,7 @@ async def async_refresh_nina_details(hass: HomeAssistant, entry: ConfigEntry) ->
         if state.state != "on":
             # ``off`` is an authoritative all-clear for this NINA slot.
             continue
-        warning_id = str(
-            state.attributes.get("id") or state.attributes.get("identifier") or ""
-        ).strip()
+        warning_id = _nina_identity(state.attributes)
         if warning_id:
             active[entity_id] = warning_id
         else:
@@ -2124,100 +2076,82 @@ async def async_refresh_nina_details(hass: HomeAssistant, entry: ConfigEntry) ->
     prefix = f"{entry.entry_id}:"
     now = dt_util.utcnow()
 
-    # Remove cache entries only for authoritative inactivity/removal, a changed
-    # warning identity, or an exhausted bounded stale window. Provider
-    # unavailable/unknown must not be mistaken for ``off``.
-    for key in [item for item in list(bucket) if item.startswith(prefix)]:
-        entity_id = key[len(prefix) :]
-        if entity_id in active:
+    _align_nina_slots(hass, entry, entity_ids)
+    for key in list(bucket):
+        if not key.startswith(prefix):
             continue
-        cached = bucket.get(key)
-        if entity_id in uncertain and isinstance(cached, dict):
-            cached_at = _parse_datetime(cached.get("cached_at"))
-            active_seen_at = _parse_datetime(cached.get("active_seen_at")) or cached_at
-            state = hass.states.get(entity_id)
-            current_id = ""
-            if state is not None:
-                current_id = str(
-                    state.attributes.get("id")
-                    or state.attributes.get("identifier")
-                    or ""
-                ).strip()
-            same_identity = not current_id or current_id == cached.get("warning_id")
-            cached_age = now - cached_at if cached_at is not None else None
-            active_age = now - active_seen_at if active_seen_at is not None else None
-            if (
-                same_identity
-                and cached_age is not None
-                and active_age is not None
-                and timedelta(0) <= cached_age < NINA_DETAILS_CACHE_STALE_MAX_AGE
-                and timedelta(0) <= active_age < NINA_DETAILS_CACHE_STALE_MAX_AGE
-            ):
-                continue
-        bucket.pop(key, None)
+        entity_id = key[len(prefix):]
+        if entity_id in uncertain or entity_id in active:
+            _cached_nina_record(hass, entry, entity_id)
+        else:
+            bucket.pop(key, None)
 
+    def still_active(entity_id: str, warning_id: str) -> bool:
+        state = hass.states.get(entity_id)
+        return state is not None and state.state == "on" and _nina_identity(state.attributes) == warning_id
+
+    changed = mismatched = False
     service_available = hass.services.has_service("nina", "get_details")
     for entity_id, warning_id in active.items():
         key = f"{prefix}{entity_id}"
-        cached = bucket.get(key)
-        cached_at = (
-            _parse_datetime(cached.get("cached_at"))
-            if isinstance(cached, dict)
-            else None
-        )
-        same_warning = (
-            isinstance(cached, dict) and cached.get("warning_id") == warning_id
-        )
-        if same_warning:
-            # The binary sensor still authoritatively says this exact warning is
-            # active, even if fetching its long details later fails.
-            cached["active_seen_at"] = now.isoformat()
-
-        if (
-            same_warning
-            and cached_at is not None
-            and timedelta(0) <= now - cached_at < NINA_DETAILS_CACHE_MAX_AGE
-        ):
+        if not still_active(entity_id, warning_id):
             continue
+        cached = bucket.get(key)
+        if cached and cached.get("warning_id") == warning_id:
+            cached["active_seen_at"] = now.isoformat()
+            cached_at = _parse_datetime(cached.get("cached_at"))
+            if not cached.get("moved") and cached_at and timedelta(0) <= now - cached_at < NINA_DETAILS_CACHE_MAX_AGE:
+                continue
 
         if not service_available:
-            age = now - cached_at if cached_at is not None else None
-            if not (
-                same_warning
-                and age is not None
-                and timedelta(0) <= age < NINA_DETAILS_CACHE_STALE_MAX_AGE
-            ):
-                bucket.pop(key, None)
             continue
+        # A new slot can precede its local detail service. Recheck only this ID once.
+        attempts = 2 if retry_new and cached is None else 1
+        for attempt in range(attempts):
+            if attempt and (bucket.get(key) is not cached or not still_active(entity_id, warning_id)):
+                break
+            try:
+                response = await hass.services.async_call(
+                    "nina",
+                    "get_details",
+                    {},
+                    target={"entity_id": entity_id},
+                    blocking=True,
+                    return_response=True,
+                )
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Unable to fetch NINA details for %s", entity_id, exc_info=True)
+                continue
 
-        try:
-            response = await hass.services.async_call(
-                "nina",
-                "get_details",
-                {},
-                target={"entity_id": entity_id},
-                blocking=True,
-                return_response=True,
-            )
-        except Exception:  # noqa: BLE001 - provider failure must never break advice
-            _LOGGER.debug("Unable to fetch NINA details for %s", entity_id, exc_info=True)
-            age = now - cached_at if cached_at is not None else None
-            if not (
-                same_warning
-                and age is not None
-                and timedelta(0) <= age < NINA_DETAILS_CACHE_STALE_MAX_AGE
+            # A slot can be reassigned or refreshed while the service is running.
+            if bucket.get(key) is not cached:
+                break
+            if not still_active(entity_id, warning_id):
+                _align_nina_slots(hass, entry, entity_ids)
+                _cached_nina_record(hass, entry, entity_id)
+                break
+            details = response.get(entity_id) if isinstance(response, dict) else None
+            if not isinstance(details, dict):
+                continue
+            if _nina_identity(details) not in ("", warning_id):
+                mismatched |= attempt == attempts - 1
+                continue
+            if not any(
+                value and (not isinstance(value, str) or value.strip())
+                for name, value in details.items()
+                if name not in {"id", "identifier", "sender", "sent", "start", "end", "expires", "severity", "web"}
             ):
-                bucket.pop(key, None)
-            continue
-
-        details = response.get(entity_id) if isinstance(response, dict) else None
-        if isinstance(details, dict):
+                continue
+            changed |= not cached or cached.get("warning_id") != warning_id or cached.get("details") != details
+            stamp = dt_util.utcnow().isoformat()
             bucket[key] = {
                 "warning_id": warning_id,
                 "details": dict(details),
-                "cached_at": now.isoformat(),
-                "active_seen_at": now.isoformat(),
+                "cached_at": stamp,
+                "active_seen_at": stamp,
             }
+            break
+    return changed, mismatched
 
 
 @callback
@@ -2238,17 +2172,39 @@ def _cached_nina_record(
     cached = bucket.get(key)
     if not isinstance(cached, dict):
         return {}
+    state = hass.states.get(entity_id)
+    current_id = _nina_identity(state.attributes) if state is not None else ""
+    warning_id = cached.get("warning_id")
+    details = cached.get("details")
     cached_at = _parse_datetime(cached.get("cached_at"))
     active_seen_at = _parse_datetime(cached.get("active_seen_at")) or cached_at
     now = dt_util.utcnow()
     if (
-        cached_at is None
+        not warning_id
+        or current_id not in ("", warning_id)
+        or (state is not None and state.state == "off")
+        or not isinstance(details, dict)
+        or _nina_identity(details) not in ("", warning_id)
+        or cached_at is None
         or active_seen_at is None
-        or not timedelta(0) <= now - cached_at < NINA_DETAILS_CACHE_STALE_MAX_AGE
+        or cached_at > now
         or not timedelta(0) <= now - active_seen_at < NINA_DETAILS_CACHE_STALE_MAX_AGE
+        or (state is not None and state.state == "on" and any(
+            state.attributes.get(k) and details.get(k) and state.attributes[k] != details[k]
+            for k in ("sent", "sender")
+        ))
     ):
         bucket.pop(key, None)
         return {}
+    if now - cached_at >= NINA_DETAILS_CACHE_STALE_MAX_AGE:
+        # A continuous live slot retains its original CAP deadline, never its stale advice.
+        if (state is None or state.state != "on" or current_id != warning_id
+                or not aware(details.get("expires") or details.get("end"))):
+            bucket.pop(key, None)
+            return {}
+        cached["details"] = {k: details[k] for k in ("id", "identifier", "sender", "sent", "expires", "end")
+                             if k in details}
+        cached["envelope_only"] = True
     return cached
 
 
@@ -2301,6 +2257,8 @@ def _evaluate_nina_like_entities(
     hass: HomeAssistant,
     entry: ConfigEntry | list[str],
     entity_ids: list[str] | None = None,
+    *,
+    nina: bool = False,
 ) -> WarningAssessment:
     """Evaluate action-driven NINA-like warning entities.
 
@@ -2318,6 +2276,9 @@ def _evaluate_nina_like_entities(
     else:
         advisor_entry = entry if not isinstance(entry, list) else None
 
+    cache_owner = advisor_entry if getattr(advisor_entry, "entry_id", None) else None
+    if cache_owner is not None:
+        _align_nina_slots(hass, cache_owner, entity_ids)
     result = WarningAssessment()
     slot_details = _nina_slot_sensor_values(hass, entity_ids)
     registry = _optional_entity_registry(hass) if slot_details else None
@@ -2339,8 +2300,8 @@ def _evaluate_nina_like_entities(
             "",
         }
         cached_record = (
-            _cached_nina_record(hass, advisor_entry, entity_id)
-            if advisor_entry is not None
+            _cached_nina_record(hass, cache_owner, entity_id)
+            if cache_owner is not None
             else {}
         )
         stale_active = provider_unknown and bool(cached_record)
@@ -2363,12 +2324,19 @@ def _evaluate_nina_like_entities(
             if isinstance(cached_record.get("details"), dict)
             else {}
         )
+        if any(
+            str(block.get("status", "")).strip().casefold() in {"test", "exercise", "draft", "system"}
+            for data in (full, state.attributes if live_active else {})
+            for block in (data, data.get("alert")) if isinstance(block, dict)
+        ):
+            result.warning_ambiguous_clear = True
+            continue
         live_headline = (
             (_text(state, "headline") if live_active else "")
             or (detail.get("headline", "") if live_active else "")
         )
         live_description = _text(state, "description") if live_active else ""
-        live_actions = " ".join(
+        live_actions = ". ".join(
             part
             for part in (
                 (_text(state, "recommended_actions") if live_active else ""),
@@ -2394,9 +2362,19 @@ def _evaluate_nina_like_entities(
             "",
         )
 
+        # Never relabel a cached instruction with the entity name during an ID outage.
+        if live_active and full and not (state.attributes.get("id") or state.attributes.get("identifier")):
+            if _has_official_close_instruction(live_actions, live_description) or state.attributes.get("info"):
+                full = {}
+                cached_record = {}
+            else:
+                live_active = False
+                stale_active = True
+                live_headline = live_description = live_actions = live_message_type = ""
+
         headline = live_headline or str(full.get("headline") or "")
         description = live_description or str(full.get("description") or "")
-        actions = " ".join(
+        actions = ". ".join(
             part
             for part in (
                 live_actions,
@@ -2428,12 +2406,6 @@ def _evaluate_nina_like_entities(
             live_actions,
             live_message_type,
         ) if live_active else "none"
-        air_state = _evaluate_air_warning(
-            headline,
-            description,
-            actions,
-            message_type,
-        )
         record_attributes = {**full, **(dict(state.attributes) if live_active else {})}
         record_id = str(record_attributes.get("id") or record_attributes.get("identifier") or entity_id)
         raw_times = {
@@ -2442,30 +2414,77 @@ def _evaluate_nina_like_entities(
             "expires": record_attributes.get("expires") or record_attributes.get("end"),
         }
         times = {key: aware(value) for key, value in raw_times.items()}
-        notice = _apply_manual_official_notice(result, AutoWarningRecord(
+        info_blocks = _cap_json_infos(record_attributes)
+        responses = record_attributes.get("responseType") or record_attributes.get("response_type")
+        if not info_blocks and (responses or any(k in record_attributes for k in (
+            "parameter", "parameters", "instructionCode"
+        ))):
+            info_blocks = _cap_json_infos({"info": {
+                **record_attributes, "headline": headline, "description": description,
+                "instruction": actions, "responseType": responses,
+            }})
+        record = AutoWarningRecord(
             warning_id=record_id, provider_domain="manual_warning", category="weather",
+            area_label=record_attributes.get("affected_areas") or "",
             headline=headline, description=description, instruction=actions, msg_type=message_type,
             event=str(record_attributes.get("event") or ""),
             parameters=record_attributes.get("parameters") if isinstance(record_attributes.get("parameters"), dict) else {},
             language=str(record_attributes.get("language") or ""),
-            info_blocks=_cap_json_infos(record_attributes) if record_attributes.get("info") else (),
+            info_blocks=info_blocks, references=record_attributes.get("references") or record_attributes.get("reference"),
             **times,
             timing_uncertain=any(value not in (None, "") and times[key] is None
                                  for key, value in raw_times.items()),
-            evidence_at=dt_util.utcnow() if live_active else _parse_datetime(cached_record.get("cached_at")),
+            evidence_at=(_parse_datetime(cached_record.get("cached_at"))
+                         if not live_active or (nina and full and not cached_record.get("envelope_only")) else dt_util.utcnow()),
             sender=str(record_attributes.get("sender") or ""), issued_at=aware(record_attributes.get("sent")),
-        ), entity_id=entity_id)
+        )
+        elevation = None
+        context = None
+        if info_blocks:
+            if advisor_entry is not None:
+                try:
+                    elevation = effective_location(hass, advisor_entry).elevation
+                except (AttributeError, TypeError, ValueError):
+                    elevation = None
+            context = _cap_action_context(record, _evaluate_air_warning, dt_util.utcnow(), elevation=elevation)
+            air_state = context[0]
+            if live_active and (any(k in state.attributes for k in ("info", "parameter", "parameters", "instructionCode"))
+                                or _has_official_close_instruction(live_actions, live_description)):
+                live_air_state = air_state
+        else:
+            air_state, ambiguous = _evaluate_air_warning(
+                headline, description, actions, message_type, event=record.event, cap=record,
+            )
+            context = (air_state, air_state == "danger", ambiguous)
+        notice = _apply_manual_official_notice(
+            result, record, entity_id=entity_id, elevation=elevation, context=context,
+            source=advisor_entry.data.get(CONF_WARNING_SOURCE) if nina and advisor_entry else None,
+            live_nina=(state.attributes, live_headline, live_description, live_actions)
+            if nina and live_active and full else None,
+        )
         if air_state == "danger" and (notice is None or not notice["hard_lock"]):
+            if notice and not notice["area_verified"]:
+                result.warning_ambiguous_clear = True
             air_state = "none"
             live_air_state = "none"
+        # A newly assigned NINA slot can expose only its ID until get_details returns.
+        if (live_active and air_state == "none" and not full and not live_actions
+                and not live_description and not state.attributes.get("info")):
+            result.nina_details_missing = True
         if air_state == "none" or (stale_active and air_state != "danger"):
+            if (live_active and message_type.strip().casefold() in {"update", "cancel"}
+                    and record.references):
+                refs = _sourced_cap_reference_identities(record.references, message_id=record_id)
+                result.pending_manual_updates.update(
+                    (ident, cap) for ident, signatures in refs.items() for cap in signatures
+                )
             if live_active and _is_ambiguous_clear_update(
-                " ".join((headline, description, actions)), message_type
+                ". ".join((headline, record.event, description, actions)), message_type
             ):
                 result.warning_ambiguous_clear = True
             if air_state == "none" and live_active and show_general and (headline or description):
                 info_candidates.append(headline or description)
-                if notice is not None and not notice["relevant"]:
+                if notice is not None and not notice["relevant"] and notice not in result.warning_notices:
                     result.warning_notices.append(notice)
             continue
 
@@ -2475,20 +2494,6 @@ def _evaluate_nina_like_entities(
             else cached_record.get("warning_id")
         )
         warning_key = str(warning_id) if warning_id else entity_id
-        reference_ids: set[str] = set()
-        reference_cap_identities: dict[str, set[str]] = {}
-        if air_state == "clear":
-            for raw in (
-                *(state.attributes.get(ref_key) for ref_key in ("references", "reference") if live_active),
-                *(full.get(ref_key) for ref_key in ("references", "reference")),
-            ):
-                reference_ids.update(
-                    _sourced_warning_reference_ids(raw, message_id=warning_key)
-                )
-                for ident, signatures in _sourced_cap_reference_identities(
-                    raw, message_id=warning_key
-                ).items():
-                    reference_cap_identities.setdefault(ident, set()).update(signatures)
         display_text = headline or description or actions or None
 
         if air_state == "danger":
@@ -2514,10 +2519,18 @@ def _evaluate_nina_like_entities(
             observed = (dt_util.utcnow() if live_air_state == "danger" else
                         _parse_datetime(cached_record.get("cached_at")))
             if observed is not None:
-                result.warning_observations.append({
+                observation = {
                     "id": warning_key, "origin": "", "cap": signature or "",
                     "entity": entity_id, "confirmed_at": observed.isoformat(),
-                })
+                }
+                if nina and not record.timing_uncertain and not notice.get("timing_uncertain"):
+                    ends = [t for t in (record.expires, aware(notice.get("close_ends"))) if t]
+                    if (ends and _nina_identity(record_attributes) == warning_key
+                            and (not full or _nina_identity(full) == warning_key)):
+                        observation["expires"] = min(ends).isoformat()
+                if signature and nina:
+                    observation["protection"] = protection_evidence(record, dt_util.utcnow(), elevation=elevation)
+                result.warning_observations.append(observation)
             result.official_close_instruction = True
             result.nina_status = "danger"
             if live_air_state == "danger":
@@ -2535,11 +2548,18 @@ def _evaluate_nina_like_entities(
         # Delay publishing the all-clear until every slot has been inspected.
         # A separate simultaneous hazard must suppress the global all-clear
         # notice instead of producing contradictory UI/notifications.
-        clear_candidates.append((
-            reference_ids or {warning_key}, entity_id, display_text or "",
-            reference_cap_identities,
-        ))
+        references = result.clearance_references(record, dt_util.utcnow())
+        if references is not None:
+            ids, signatures = references
+            if nina and signatures:
+                actions = (protection_evidence(record, dt_util.utcnow(), elevation=elevation)
+                           if record.msg_type.casefold() == "update" else ())
+                for identifier, revisions in signatures.items():
+                    for signature in revisions:
+                        result.manual_withdrawals.setdefault((identifier, signature), set()).update(actions)
+            clear_candidates.append((ids, entity_id, display_text or "", signatures))
 
+    result.finish_uncertainty()
     if result.nina_status == "danger":
         result.warning_notice_kind = None
         result.warning_notice_text = None
@@ -2599,46 +2619,104 @@ def _dwd_warning_key(state: State, entity_id: str, index: int) -> str:
     return f"{entity_id}:{index}"
 
 
-def _apply_manual_official_notice(result, record, *, entity_id=None, elevation=None):
+def _wind_rank(notice):
+    """Compare only verified bounds from the same wind assertion."""
+    upper = notice.get("gust_max_kmh")
+    onset = aware(notice.get("gust_onset"))
+    end = datetime.max.replace(tzinfo=timezone.utc)
+    return (upper if upper is not None else notice["gust_min_kmh"],
+            end - onset if onset else timedelta.max, aware(notice.get("gust_ends")) or end)
+
+
+def _wind_reason(notice):
+    key = "official_wind_prelock" if notice["phase"] == "prelock" else "official_wind_lock"
+    upper = notice.get("gust_max_kmh")
+    return key, {"gust_kmh": round(upper, 1) if upper is not None else None,
+                 "gust_text": notice["gust_original_text"]}
+
+
+def _live_nina_gust(record, live, now, elevation):
+    """Assess the current slot without importing cached speeds."""
+    attrs, headline, description, actions = live
+    event = str(attrs.get("event") or "")
+    if not (attrs.get("info") or attrs.get("parameters") or
+            any(re.search(r"\d", text) for text in (headline, description, actions, event))):
+        return None
+    current = replace(
+        record, headline=headline, description=description, instruction=actions,
+        event=event, info_blocks=_cap_json_infos(dict(attrs)),
+        parameters=attrs.get("parameters") if isinstance(attrs.get("parameters"), dict) else {},
+    )
+    proof = assess_official_warning(current, now, elevation=elevation)
+    if proof and proof["wind"] and proof["hard_lock"] and not proof["explicit_close"]:
+        return proof
+    return None
+
+
+def _apply_manual_official_notice(result, record, *, entity_id=None, elevation=None, context=None,
+                                  live_nina=None, source=None):
     """Use the same numeric/timing policy for existing HA warning adapters."""
     if getattr(record, "timing_uncertain", False):
         result.warning_ambiguous_clear = True
-    air_status = _evaluate_air_warning(record.headline, record.description, record.instruction, record.msg_type)
-    close_context = air_status == "danger"
-    if getattr(record, "info_blocks", ()):
-        air_status, close_context, uncertain = _cap_action_context(
-            record, _evaluate_air_warning, dt_util.utcnow(), elevation=elevation)
-        result.warning_ambiguous_clear |= uncertain
+    if context is None and getattr(record, "info_blocks", ()):
+        context = _cap_action_context(record, _evaluate_air_warning, dt_util.utcnow(), elevation=elevation)
+    if context is not None:
+        air_status, close_context, uncertain = context
+        if uncertain:
+            result.flag_uncertainty(record, source, dt_util.utcnow())
+    else:
+        air_status = _evaluate_air_warning(
+            record.headline, record.description, record.instruction, record.msg_type, event=getattr(record, "event", "")
+        )
+        close_context = air_status == "danger"
     if air_status == "clear":
         return None
-    notice = assess_official_warning(record, dt_util.utcnow(), explicit_close=close_context, elevation=elevation)
+    now = dt_util.utcnow()
+    notice = assess_official_warning(record, now, explicit_close=close_context, elevation=elevation)
     if notice is None:
         return None
-    if notice.get("timing_uncertain") or notice.get("interpretation_uncertain"):
+    confirmed = record.evidence_at or now
+    if (live_nina and confirmed < now and notice["wind"] and notice["hard_lock"]
+            and not notice["explicit_close"]):
+        proof = _live_nina_gust(record, live_nina, now, elevation)
+        if proof is not None:
+            notice, confirmed = proof, now
+    if context is not None and uncertain:
+        notice["interpretation_uncertain"] = True
+        if not notice["hard_lock"]:
+            notice["safety_impact"] = "uncertain"
+    if notice.get("timing_uncertain"):
         result.warning_ambiguous_clear = True
+    elif notice.get("interpretation_uncertain"):
+        result.flag_uncertainty(record, source, now)
     next_time = aware(notice["next_transition"])
     if next_time is not None and (result.next_transition_at is None or next_time < result.next_transition_at):
         result.next_transition_at = next_time
-    if notice["relevant"]:
+    if notice["relevant"] or (context is not None and uncertain):
         result.warning_notices.append(notice)
     if notice["wind"] and notice["hard_lock"] and not notice["explicit_close"]:
         wind_expires = notice.get("lock_ends") or notice["ends"]
+        key, args = _wind_reason(notice)
+        strongest = max((item for item in result.warning_notices
+                         if item["wind"] and item["hard_lock"] and not item["explicit_close"]),
+                        key=_wind_rank)
+        if strongest is notice:
+            result.weather_reason_key = key
+            result.weather_reason_args = args
+            result.weather_original_reason = notice["headline"]
+            result.source_weather_entity = entity_id
         result.weather_hard_lock = True
         result.weather_danger = True
         result.weather_caution = False
-        result.weather_reason_key = "official_wind_prelock" if notice["phase"] == "prelock" else "official_wind_lock"
-        result.weather_reason_args = {"gust_kmh": round(notice["gust_max_kmh"], 1), "gust_text": notice["gust_original_text"]}
-        result.weather_original_reason = notice["headline"]
-        result.source_weather_entity = entity_id
         result.warning_ids.add(record.warning_id)
         signature = _cap_identity_signature(record.sender, record.issued_at)
         if signature:
             result.warning_cap_identities.setdefault(record.warning_id, set()).add(signature)
         result.warning_components.append({"id": record.warning_id, "origin": "", "cap": signature or "", "entity": entity_id or ""})
         result.warning_observations.append({"id": record.warning_id, "origin": "", "cap": signature or "", "entity": entity_id or "",
-            "confirmed_at": (record.evidence_at or dt_util.utcnow()).isoformat(),
-            "kind": "warning_weather_danger", "reason_key": result.weather_reason_key,
-            "reason_args": dict(result.weather_reason_args), "official_close_instruction": False,
+            "confirmed_at": confirmed.isoformat(),
+            "kind": "warning_weather_danger", "reason_key": key,
+            "reason_args": dict(args), "official_close_instruction": False,
             "notice": dict(notice),
             **({"expires": wind_expires} if wind_expires else {})})
         result.hard_safety_expires_at = aware(wind_expires)
@@ -2786,7 +2864,11 @@ def _manual_warning_assessment(
         # authority tells the user to close windows or stop ventilation, the
         # instruction is authoritative; otherwise the warning does not override
         # the ventilation engine.
-        assessed = _evaluate_nina_like_entities(hass, entry, entity_ids)
+        assessed = _evaluate_nina_like_entities(
+            hass, entry, entity_ids, nina=source_entry.domain == "nina"
+        )
+        if source_entry.domain == "nina" and assessed.nina_details_missing:
+            result.provider_availability[source] = False
 
     result.weather_caution = assessed.weather_caution and not assessed.weather_danger
     result.weather_danger = assessed.weather_danger
@@ -2817,7 +2899,10 @@ def _manual_warning_assessment(
     result.warning_cap_identities = {
         ident: set(signatures) for ident, signatures in assessed.warning_cap_identities.items()
     }
+    result.pending_manual_updates = set(assessed.pending_manual_updates)
+    result.manual_withdrawals = dict(assessed.manual_withdrawals)
     result.warning_ambiguous_clear = assessed.warning_ambiguous_clear
+    result.uncertain_alerts = set(assessed.uncertain_alerts)
     result.source_nina_entity = assessed.source_nina_entity
     result.source_weather_entity = assessed.source_weather_entity
     result.hard_safety_evidence_at = assessed.hard_safety_evidence_at
@@ -2850,14 +2935,14 @@ def _automatic_warning_assessment(
         for domain, available in data.source_availability.items():
             result.provider_availability[f"{data.safety_source_key}:{domain}"] = available
 
-    hard_records: list[AutoWarningRecord] = []
-    wind_hard_records: list[AutoWarningRecord] = []
+    hard_records: list[tuple[AutoWarningRecord, dict[str, Any]]] = []
+    wind_hard_records: list[tuple[AutoWarningRecord, dict[str, Any]]] = []
     now = dt_util.utcnow()
     try:
         elevation = effective_location(hass, entry).elevation
     except (AttributeError, TypeError, ValueError):
         elevation = None
-    clear_records: list[AutoWarningRecord] = []
+    clear_records: list[tuple[AutoWarningRecord, set[str], dict[str, set[str]]]] = []
     info_records: list[AutoWarningRecord] = []
     weather_danger_records: list[AutoWarningRecord] = []
     weather_caution_records: list[AutoWarningRecord] = []
@@ -2865,26 +2950,31 @@ def _automatic_warning_assessment(
         now = dt_util.utcnow()
         if warning.expires is not None and warning.expires <= now:
             continue
-        combined_description = " ".join(
+        combined_description = ". ".join(
             value for value in (warning.event, warning.description) if value
         )
-        air_status = _evaluate_air_warning(
-            warning.headline,
-            combined_description,
-            warning.instruction,
-            warning.msg_type,
-        )
-        close_context = air_status == "danger"
-        if getattr(warning, "info_blocks", ()):
+        uncertain = False
+        if getattr(warning, "info_blocks", ()) or "instructionCode" in (getattr(warning, "parameters", None) or {}):
             air_status, close_context, uncertain = _cap_action_context(
                 warning, _evaluate_air_warning, now, elevation=elevation)
-            result.warning_ambiguous_clear |= uncertain
+        else:
+            air_status = _evaluate_air_warning(
+                warning.headline, warning.description, warning.instruction, warning.msg_type, event=warning.event,
+            )
+            close_context = air_status == "danger"
         notice = assess_official_warning(warning, now, explicit_close=close_context, elevation=elevation)
+        if uncertain and notice is not None:
+            notice["interpretation_uncertain"] = True
+            if not notice["hard_lock"]:
+                notice["safety_impact"] = "uncertain"
+        cleared_mowas = air_status == "clear" and getattr(warning, "provider_domain", None) == "nina_auto_mowas"
         if (getattr(warning, "timing_uncertain", False)
-                or notice is not None and (notice.get("timing_uncertain") or notice.get("interpretation_uncertain"))):
-            # A reachable feed with malformed CAP times is not proof that an
-            # older confirmed hazard ended. Keep its existing bounded fallback.
+                or notice is not None and notice.get("timing_uncertain")):
             result.warning_ambiguous_clear = True
+        elif uncertain or (notice and not cleared_mowas and notice.get("interpretation_uncertain")):
+            source = (f"{data.safety_source_key}:{warning.provider_domain}"
+                      if data.safety_source_key and warning.provider_domain == "nina_auto_mowas" else None)
+            result.flag_uncertainty(warning, source, now)
         if air_status == "danger" and (notice is None or not notice["hard_lock"]):
             air_status = "none"
         proof_time = aware(getattr(warning, "evidence_at", None)) or aware(getattr(data, "fetched_at", None)) or now
@@ -2893,7 +2983,7 @@ def _automatic_warning_assessment(
             next_time = aware(notice["next_transition"])
             if next_time is not None and (result.next_transition_at is None or next_time < result.next_transition_at):
                 result.next_transition_at = next_time
-            if (notice["relevant"] or entry.data.get(CONF_SHOW_GENERAL_WARNINGS, False)) and air_status != "clear" and evidence_current:
+            if (uncertain or notice["relevant"] or entry.data.get(CONF_SHOW_GENERAL_WARNINGS, False)) and air_status != "clear" and evidence_current:
                 notice["using_cached_data"] = not data.available
                 result.warning_notices.append(notice)
         if warning.effective is not None and warning.effective > now:
@@ -2901,7 +2991,7 @@ def _automatic_warning_assessment(
         if not evidence_current:
             continue
         if air_status == "danger":
-            hard_records.append(warning)
+            hard_records.append((warning, notice))
             result.warning_ids.add(warning.warning_id)
             signature = _cap_identity_signature(
                 getattr(warning, "sender", ""), warning.issued_at
@@ -2909,7 +2999,9 @@ def _automatic_warning_assessment(
             if signature:
                 result.warning_cap_identities.setdefault(warning.warning_id, set()).add(signature)
         elif air_status == "clear":
-            clear_records.append(warning)
+            references = result.clearance_references(warning, now)
+            if references is not None:
+                clear_records.append((warning, *references))
         else:
             if _is_ambiguous_clear_update(
                 " ".join((warning.headline, combined_description, warning.instruction)),
@@ -2925,7 +3017,7 @@ def _automatic_warning_assessment(
         if air_status == "clear":
             continue
         if notice is not None and notice["wind"] and notice["hard_lock"] and air_status != "danger":
-            wind_hard_records.append(warning)
+            wind_hard_records.append((warning, notice))
             result.warning_ids.add(warning.warning_id)
             signature = _cap_identity_signature(getattr(warning, "sender", ""), warning.issued_at)
             if signature:
@@ -2945,17 +3037,13 @@ def _automatic_warning_assessment(
         # Only official close warnings identify the persisted fenster lock.
 
     if hard_records:
-        strongest = max(
+        strongest, close_notice = max(
             hard_records,
-            key=lambda item: item.issued_at or item.evidence_at or datetime.min.replace(tzinfo=timezone.utc),
+            key=lambda pair: pair[0].issued_at or pair[0].evidence_at or datetime.min.replace(tzinfo=timezone.utc),
         )
         result.official_close_instruction = True
         result.nina_status = "danger"
         result.nina_reason_key = "nina_air_danger"
-        close_notice = next((item for item in result.warning_notices
-                             if item["id"] == strongest.warning_id and item["provider"] == strongest.provider_domain
-                             and item.get("sender", "") == getattr(strongest, "sender", "")
-                             and item.get("issued_at") == (aware(strongest.issued_at).isoformat() if aware(strongest.issued_at) else None)), {})
         result.nina_original_reason = (
             close_notice.get("official_instruction")
             or strongest.instruction
@@ -2972,31 +3060,25 @@ def _automatic_warning_assessment(
     if not hard_records and not weather_danger_records:
         if clear_records:
             result.warning_notice_kind = "all_clear"
-            result.warning_notice_text = clear_records[0].headline or clear_records[0].event
+            first = clear_records[0][0]
+            result.warning_notice_text = first.headline or first.event
             # A standalone CAP Cancel is a revocation of an older warning,
             # not an active NINA "clear" event. Retain the cancellation notice
             # and CAP references below so the persisted safety lock can still
             # be retired *only* when its original identity matches.
             result.nina_status = (
                 "none" if all(str(record.msg_type).strip().lower() == "cancel"
-                              for record in clear_records) else "clear"
+                              for record, _, _ in clear_records) else "clear"
             )
-            result.warning_ids = set().union(*(
-                _sourced_warning_reference_ids(
-                    record.references, message_id=record.warning_id,
-                    provider_domain=record.provider_domain
-                ) or {record.warning_id}
-                for record in clear_records
-            ))
-            for record in clear_records:
-                for ident, signatures in _sourced_cap_reference_identities(
-                    record.references, message_id=record.warning_id,
-                    provider_domain=record.provider_domain,
-                ).items():
-                    result.warning_cap_identities.setdefault(ident, set()).update(signatures)
+            for _, ids, signatures in clear_records:
+                result.warning_ids.update(ids)
+                for ident, values in signatures.items():
+                    result.warning_cap_identities.setdefault(ident, set()).update(values)
         elif info_records:
             result.warning_notice_kind = "info"
             result.warning_notice_text = info_records[0].headline or info_records[0].event
+
+    result.finish_uncertainty()
 
     if weather_danger_records:
         strongest = weather_danger_records[0]
@@ -3013,59 +3095,52 @@ def _automatic_warning_assessment(
         result.weather_reason_key = "weather_caution"
         result.weather_original_reason = strongest.headline or strongest.event or None
     if wind_hard_records:
-        strongest = max((notice for notice in result.warning_notices if notice["hard_lock"] and notice["wind"]),
-                        key=lambda notice: notice["gust_max_kmh"] or 0)
+        strongest = max((notice for _, notice in wind_hard_records), key=_wind_rank)
         result.weather_hard_lock = True
         result.weather_danger = True
         result.weather_caution = False
-        result.weather_reason_key = "official_wind_prelock" if strongest["phase"] == "prelock" else "official_wind_lock"
-        result.weather_reason_args = {"gust_kmh": round(strongest["gust_max_kmh"], 1), "gust_text": strongest["gust_original_text"]}
+        result.weather_reason_key, result.weather_reason_args = _wind_reason(strongest)
         result.weather_original_reason = strongest["headline"]
         if not hard_records:
-            result.hard_safety_evidence_at = max(w.evidence_at or data.fetched_at for w in wind_hard_records)
-    safety_records = hard_records + wind_hard_records
+            result.hard_safety_evidence_at = max(w.evidence_at or data.fetched_at for w, _ in wind_hard_records)
     ends = []
-    for warning in hard_records:
-        notice = next((item for item in result.warning_notices
-                       if item["id"] == warning.warning_id and item["provider"] == warning.provider_domain
-                       and item.get("sender", "") == getattr(warning, "sender", "")
-                       and item.get("issued_at") == (aware(warning.issued_at).isoformat() if aware(warning.issued_at) else None)), {})
+    for warning, notice in hard_records:
         times = [stamp for stamp in (aware(getattr(warning, "event_end", None)), aware(warning.expires),
                                     aware(notice.get("close_ends"))) if stamp]
         ends.append(min(times) if times else None)
-    ends.extend(aware(notice.get("lock_ends") or notice["ends"]) for notice in result.warning_notices
-                if notice["hard_lock"] and notice["wind"] and not notice["explicit_close"])
+    ends.extend(aware(notice.get("lock_ends") or notice["ends"]) for _, notice in wind_hard_records)
     if ends and all(ends):
         result.hard_safety_expires_at = max(ends)
+    for domain, identifier in sorted(getattr(data, "unverified_withdrawals", ())):
+        result.warning_ambiguous_clear = True
+        result.warning_notices.append({
+            "id": identifier, "provider": domain, "wind": False, "hard_lock": False,
+            "level": "", "interpretation_uncertain": True,
+        })
     result.warning_notices.sort(key=lambda notice: (not notice["hard_lock"], notice["level"] != "strong", notice["id"]))
     if data.safety_source_key:
-        for warning in safety_records:
-            signature = _cap_identity_signature(
-                getattr(warning, "sender", ""), warning.issued_at
-            )
-            proof = warning.evidence_at or dt_util.utcnow()
-            if isinstance(proof, str):
-                proof = datetime.fromisoformat(proof)
-            notice = next((dict(item) for item in result.warning_notices
-                           if item["id"] == warning.warning_id and item["provider"] == warning.provider_domain
-                           and item.get("sender", "") == getattr(warning, "sender", "")
-                           and item.get("issued_at") == (aware(warning.issued_at).isoformat() if aware(warning.issued_at) else None)), {})
-            times = [stamp for stamp in (aware(getattr(warning, "event_end", None)), aware(warning.expires)) if stamp]
-            if warning in hard_records and (close_end := aware(notice.get("close_ends"))):
-                times.append(close_end)
-            if warning not in hard_records and (wind_end := aware(notice.get("lock_ends"))):
-                times.append(wind_end)
-            expiry = min(times) if times else None
-            result.warning_observations.append({
-                "id": warning.warning_id, "origin": f"auto:{data.safety_source_key}",
-                "cap": signature or "", "confirmed_at": proof.isoformat(),
-                "kind": "nina_danger" if warning in hard_records else "warning_weather_danger",
-                "reason_key": "nina_air_danger" if warning in hard_records else result.weather_reason_key,
-                "reason_args": {} if warning in hard_records else dict(result.weather_reason_args),
-                "official_close_instruction": warning in hard_records,
-                "notice": notice,
-                **({"expires": expiry.isoformat()} if expiry else {}),
-            })
+        # Match each CAP record to its own assessment, independent of display text.
+        for close, records in ((True, hard_records), (False, wind_hard_records)):
+            for warning, notice in records:
+                signature = _cap_identity_signature(getattr(warning, "sender", ""), warning.issued_at)
+                proof = warning.evidence_at or dt_util.utcnow()
+                if isinstance(proof, str):
+                    proof = datetime.fromisoformat(proof)
+                limits = (getattr(warning, "event_end", None), warning.expires,
+                          notice.get("close_ends" if close else "lock_ends"))
+                expiry = min((stamp for value in limits if (stamp := aware(value))), default=None)
+                reason, args = ("nina_air_danger", {}) if close else _wind_reason(notice)
+                result.warning_observations.append({
+                    "id": warning.warning_id, "origin": f"auto:{data.safety_source_key}",
+                    "cap": signature or "", "confirmed_at": proof.isoformat(),
+                    "kind": "nina_danger" if close else "warning_weather_danger",
+                    "reason_key": reason, "reason_args": args,
+                    "official_close_instruction": close,
+                    **(protection_evidence(warning, now, elevation=elevation, snapshot=True)
+                       if close and signature and warning.provider_domain == "nina_auto_mowas" else {}),
+                    "notice": dict(notice),
+                    **({"expires": expiry.isoformat()} if expiry else {}),
+                })
         result.warning_origins = {
             ident: f"auto:{data.safety_source_key}" for ident in result.warning_ids
         }
@@ -3139,6 +3214,7 @@ def _copy_warning_assessment(target: WarningAssessment, source: WarningAssessmen
         ident: set(signatures) for ident, signatures in source.warning_cap_identities.items()
     }
     target.warning_ambiguous_clear = source.warning_ambiguous_clear
+    target.uncertain_alerts = set(source.uncertain_alerts)
     target.source_nina_entity = source.source_nina_entity
     target.source_weather_entity = source.source_weather_entity
     target.hard_safety_evidence_at = source.hard_safety_evidence_at
@@ -3199,6 +3275,8 @@ def _merge_warning_assessments(
         dict(proof) for assessed in selected_assessments
         for proof in assessed.warning_observations
     ]
+    result.pending_manual_updates = set(manual.pending_manual_updates)
+    result.manual_withdrawals = dict(manual.manual_withdrawals)
     result.retired_cap = set(automatic.retired_cap)
     result.warning_cap_identities = {}
     for assessed in selected_assessments:
@@ -3208,6 +3286,8 @@ def _merge_warning_assessments(
     result.warning_ambiguous_clear = (
         automatic.warning_ambiguous_clear or manual.warning_ambiguous_clear
     )
+    if all(not item.warning_ambiguous_clear or item.uncertain_alerts for item in (automatic, manual)):
+        result.uncertain_alerts = automatic.uncertain_alerts | manual.uncertain_alerts
     result.provider_availability.update(automatic.provider_availability)
     result.provider_availability.update(manual.provider_availability)
     if automatic.provider_domain and manual.provider_domain:

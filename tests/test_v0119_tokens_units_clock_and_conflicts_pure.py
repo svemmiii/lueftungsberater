@@ -1,4 +1,4 @@
-"""Regression coverage for the seven findings in the COMPLETE (1)(4) audit."""
+"""Check warning units, timestamps and conflicting evidence."""
 from datetime import timedelta
 import json
 

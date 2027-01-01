@@ -433,7 +433,7 @@ roomVentCard._handleMainTap();
 assert.equal(ventilationAction?.detail?.config?.tap_action?.action, "more-info",
   "ventilation default tap remains Home Assistant More Info");
 
-// COMPLETE(40): the visible room-action, not just "room_good", controls the
+// the visible room-action, not just "room_good", controls the
 // duration in the two layouts and in both local and older remote snapshots.
 // A room card saying "you can close" or "watch" must not encourage another
 // timed airing just because the technical action still has a duration.

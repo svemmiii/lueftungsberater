@@ -66,7 +66,7 @@ async def test_local_sensor_and_only_real_changes(hass, condition):
     first, second = [call.args[0][0] for call in add.call_args_list]
     assert first.unique_id != second.unique_id
     assert isinstance(first, RoomRecommendationBinarySensor)
-    assert not first.entity_registry_enabled_default
+    assert first.entity_registry_enabled_default  # New default since 0.13.0
     first.hass = hass
     await first.async_added_to_hass()
     assert not first.available and first.is_on is None

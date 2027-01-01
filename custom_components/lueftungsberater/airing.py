@@ -463,16 +463,7 @@ class RoomAiringTracker:
 
     @property
     def is_open(self) -> bool:
-        """Return the effective open state including the short unknown grace.
-
-        A contact that briefly becomes ``unknown``/``unavailable`` must not be
-        interpreted as an immediate close by the CO2 state machines. The
-        airing tracker already preserves ``open_since`` for WINDOW_UNKNOWN_GRACE;
-        expose the same conservative state here so all consumers share one
-        definition of "still open". Once the grace expires,
-        _async_unknown_grace_expired() ends the session at the last definitely
-        open instant.
-        """
+        """Include the short grace period for unknown contact states."""
         any_open, all_known = self._contact_state()
         if any_open:
             return True
@@ -513,14 +504,7 @@ class RoomAiringTracker:
         return max(0.0, (dt_util.utcnow() - self.last_confirmed_airing).total_seconds() / 3600.0)
 
     def _routine_anchor(self) -> datetime | None:
-        """Return the newest timestamp that safely satisfies the routine clock.
-
-        ``last_confirmed_airing`` is the preferred historical anchor because an
-        actual OFF transition was observed. ``last_qualified_airing_seen_at`` is
-        deliberately weaker: it only says that a five-minute-qualified airing
-        was still definitely in progress when tracking was lost.  It prevents an
-        old 24-hour routine from immediately returning without inventing a close.
-        """
+        """Find the last verified airing for the routine timer."""
         anchors = (
             self.last_confirmed_airing,
             self.last_qualified_airing_seen_at,
@@ -709,12 +693,8 @@ class RoomAiringTracker:
             )
             self._remember_qualified_airing_seen_at(self.minimum_reached_at)
         else:
-            # If HA comes back with the contact already definitively closed, an
-            # open session from before shutdown cannot receive a trustworthy OFF
-            # timestamp.  Still preserve the weaker fact that it had already
-            # reached the five-minute minimum, so an old 24-hour routine does not
-            # immediately reappear.  The minimum timestamp is the latest point
-            # we can prove from the stored session without inventing downtime.
+            # A closed contact on restart gives no closing time. Credit only the
+            # minimum already reached before shutdown.
             if stored_open_since is not None:
                 self.open_since = stored_open_since
                 qualified_at = self._valid_minimum_reached_at(
@@ -871,18 +851,7 @@ class RoomAiringTracker:
         self._sync_timers()
 
     def _finish_open_session(self, end: datetime, *, observed_close: bool) -> None:
-        """End the current session without inventing a close timestamp.
-
-        ``last_confirmed_airing`` is historical data: it represents an airing
-        whose *closing* was actually observed.  A contact that times out in
-        ``unknown``/``unavailable`` only proves that tracking was lost, not that
-        the physical window closed at the start of that outage.
-
-        A real OFF transition may confirm the session when either the five-minute
-        latch was already reached, or the contact stayed continuously known-open
-        for at least five minutes until that OFF event.  Unknown time is never
-        used to newly satisfy the minimum.
-        """
+        """End the session at the last confirmed contact time."""
         if self.open_since is None:
             self._unknown_since = None
             return

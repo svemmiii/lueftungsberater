@@ -74,7 +74,7 @@ Beide Darstellungen verwenden dieselbe Entscheidungslogik. Die Raumkarte erklär
 
 Wenn mehrere wichtige Gründe zur Empfehlung passen, wechselt die Raumkarte stündlich zwischen höchstens drei davon. Ist ein Wert wieder unauffällig oder fehlt er, kann die Karte einmal darauf hinweisen, dass er zuvor auffällig war. Bis zum Ende der laufenden Stunde bleibt dieser Hinweis auch bei weiteren Schwankungen stehen. Messwerte, Störungen, geänderte Fensterempfehlungen, Warnungen und Entwarnungen siehst du weiterhin sofort. Das Standortlernen erkennt auch ungewöhnlich niedrige Schadstoffwerte. Allein dadurch entsteht kein Lüftungsbedarf.
 
-Für eigene Automationen kannst du beim jeweiligen lokalen Raum unter **Einstellungen → Geräte & Dienste → Entitäten** den standardmäßig deaktivierten Binärsensor **Lüftung empfohlen** aktivieren. Er ist bei einer konkreten Empfehlung zum Öffnen oder Weiterlüften an. Bei einer Sicherheitssperre ist er aus. Fehlt eine verlässliche Bewertung, ist er nicht verfügbar. **Der Sensor gibt eine Empfehlung und ersetzt keine vollständige Sicherheitssteuerung für motorisierte Fenster.**
+Bei neuen lokalen Räumen ist der Binärsensor **Lüftung empfohlen** standardmäßig aktiv. Bestehende Einstellungen bleiben erhalten. Du findest ihn unter **Einstellungen → Geräte & Dienste → Entitäten**. Er ist bei einer konkreten Empfehlung zum Öffnen oder Weiterlüften an. Bei einer Sicherheitssperre ist er aus. Fehlt eine verlässliche Bewertung, ist er nicht verfügbar. **Der Sensor gibt eine Empfehlung und ersetzt keine vollständige Sicherheitssteuerung für motorisierte Fenster.**
 
 [**Mehr zur Entscheidungslogik →**](docs/FUNKTIONEN.md)
 
@@ -135,9 +135,7 @@ Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. 
 | [Tailscale-Remote](docs/REMOTE.md) | Einrichtung, Berechtigungen, Datenschutz und Fehlerfälle |
 | [Häufige Fragen](docs/FEHLERBEHEBUNG.md) | Typische Probleme und Hinweise zur Fehlermeldung |
 | [Übersetzen](docs/UEBERSETZEN.md) | Sprachdateien, Profilsprache und Benachrichtigungen |
-| [Entwicklungsbericht v0.12.3 Alpha](docs/ENTWICKLUNGSBERICHT-v0.12.3.md) | Begründungen, Fensterkontakte, Binärsensor, Geodaten, Laufzeiten und Grenzen |
-| [Entwicklungsbericht v0.12.2](docs/ENTWICKLUNGSBERICHT-v0.12.2.md) | Änderungen, Datenquellenrecherche, Tests, Messungen und Dateiliste |
-| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.12.3 |
+| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.13.0 |
 
 ## Probleme melden und mithelfen
 

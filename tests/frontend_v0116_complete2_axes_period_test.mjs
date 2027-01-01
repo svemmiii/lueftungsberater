@@ -99,4 +99,4 @@ for(let i=0;i<30;i++){
 assert.equal(metricsCalls,2,'old and new window requested exactly once');
 assert.equal(race._visibleScope,'sensor.room:6');
 assert.equal(race._start,race._end,'without any recorded samples the new window starts at now, never shows an artificial 6h timeline');
-console.log('PASS v0.11.6 COMPLETE(2): strong red, split axes, cache reuse, room isolation and stale-range cancellation');
+console.log('PASS strong red, split axes, cache reuse, room isolation and stale-range cancellation');

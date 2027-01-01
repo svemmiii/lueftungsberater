@@ -18,8 +18,10 @@ def _setup(*, automatic=False):
     clock = [datetime(2026, 10, 12, 15, tzinfo=timezone.utc)]
     apply, disk, memory = _persistence_environment(clock_ref=clock)
     extra = _extract("safety_state.py", {
+        "_auto_hazard_stamp", "_parse_datetime",
         "_weather_provider_availability", "_record_from_weather", "_apply_weather_record",
     }, {
+        "datetime": datetime, "dt_util": SimpleNamespace(UTC=timezone.utc, utcnow=lambda: clock[0]),
         "CONF_WEATHER": "weather",
         "_state_unknown": lambda state: state is None or state.state in
         ("unknown", "unavailable", "none", ""),
@@ -69,6 +71,8 @@ def _setup(*, automatic=False):
         is_hard = bool(source_set) if hard is None else hard
         return SimpleNamespace(
             safety_source_key=(AUTO if automatic else "") if key is None else key,
+            measurement_sources={key: {"fetched_at": clock[0].isoformat()}
+                                 for key in ("condition","wind_speed","wind_gust")} if provider_ready else {},
             provider_available=provider_ready,
             weather_hard_lock=is_hard, weather_danger=is_hard,
             weather_danger_sources=source_set, weather_reason_key="weather_wind_danger",

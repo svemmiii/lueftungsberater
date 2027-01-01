@@ -1,4 +1,4 @@
-"""v0.11.4 COMPLETE(10): independent safety TTLs and mobile weather drift."""
+"""independent safety TTLs and mobile weather drift."""
 from __future__ import annotations
 
 import asyncio

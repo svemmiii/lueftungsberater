@@ -83,4 +83,4 @@ const reloaded=new Card();reloaded.setConfig({entity:'sensor.room',hours:24});
 assert.equal(saved._config.hours,24);assert.equal(reloaded._config.hours,24);
 card.disconnectedCallback();
 assert.equal(card._stateRefreshTimer,null);
-console.log('PASS: COMPLETE(5) lightweight focus, axis memo, coalesced HA events and lifecycle');
+console.log('PASS: lightweight focus, axis memo, coalesced HA events and lifecycle');

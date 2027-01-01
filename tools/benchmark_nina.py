@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import resource
 import sys
+from tempfile import TemporaryDirectory
 import threading
 import time
 from types import SimpleNamespace
@@ -23,6 +24,11 @@ def process_usage():
 
 
 async def benchmark():
+    with TemporaryDirectory() as folder:
+        return await _run(Path(folder))
+
+
+async def _run(folder: Path):
     from custom_components.lueftungsberater import auto_providers as ap, warning_regions as regions
     from custom_components.lueftungsberater.location import EffectiveLocation
 
@@ -55,7 +61,9 @@ async def benchmark():
     regions._connect, ap._nina_regional_candidates, ap._get_json = traced, regional, fetch
     regions.geocode_geometry.cache_clear()
     state = ap.AutoProviderState()
-    hass = SimpleNamespace(data={}, async_add_executor_job=asyncio.to_thread)
+    hass = SimpleNamespace(
+        data={}, config=SimpleNamespace(path=folder.joinpath), async_add_executor_job=asyncio.to_thread,
+    )
     args = (None, location, state)
     if "hass" in signature(ap._fetch_nina_warnings).parameters:
         args = (hass, *args)

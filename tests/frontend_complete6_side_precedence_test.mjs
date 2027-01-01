@@ -100,4 +100,4 @@ for(let i=0;i<3000;i++) {
   s.extra=[...optional].filter(()=>rnd()<.5);
   check(s,`stress #${i+1}`);
 }
-console.log('PASS: COMPLETE(6) three reported regressions, backwards compatibility and 3000 ordering/visibility stress cases');
+console.log('PASS: three reported regressions, backwards compatibility and 3000 ordering/visibility stress cases');

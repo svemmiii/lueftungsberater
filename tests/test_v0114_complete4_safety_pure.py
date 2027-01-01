@@ -1,4 +1,4 @@
-"""COMPLETE(4) regressions for mobile GPS drift and source-bound CAP cancellations."""
+"""regressions for mobile GPS drift and source-bound CAP cancellations."""
 from __future__ import annotations
 
 import asyncio

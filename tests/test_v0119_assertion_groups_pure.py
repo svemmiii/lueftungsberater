@@ -8,7 +8,7 @@ import pytest
 from test_v0119_warning_scopes_pure import NOW, assess
 
 
-# The independent COMPLETE (1)(7) audit's 82 inputs and original expectations.
+# Original assertions for 82 warning messages.
 # Result metadata and audit reports are intentionally not shipped with tests.
 AUDIT_CASES = [
     ('Böen 110 km/h bei Eisregen.', 1500, True),

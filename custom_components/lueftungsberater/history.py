@@ -1,9 +1,4 @@
-"""Cleanup for the experimental v0.7.2 room-history stores.
-
-v0.7.3 no longer keeps a second, integration-owned measurement history.
-Home Assistant Recorder remains the single source of visible entity history.
-This module only removes legacy v0.7.2 storage files on first setup.
-"""
+"""Retire obsolete room-history stores."""
 from __future__ import annotations
 
 from pathlib import Path

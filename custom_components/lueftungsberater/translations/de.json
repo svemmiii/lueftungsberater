@@ -41,7 +41,7 @@
           "show_general_warnings": "Auch allgemeine Warnungen anzeigen"
         },
         "data_description": {
-          "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: 🟢 nichts zu tun · 🟡 beobachten · 🟠 Lüften sinnvoll · 🔴 jetzt lüften. Lüftungsampel: 🟢 gute Gelegenheit · 🟡 nur bedingt passend · 🟠/🔴 besser geschlossen lassen. Harte Schutzanweisungen werden immer als 🔒 angezeigt.",
+          "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: Grün nichts zu tun · Gelb beobachten · Orange Lüften sinnvoll · Rot jetzt lüften. Lüftungsampel: Grün gute Gelegenheit · Gelb nur bedingt passend · Orange/Rot besser geschlossen lassen. Harte Schutzanweisungen werden immer als Schloss angezeigt.",
           "outdoor_co2": "Optionaler eigener CO₂-Sensor draußen. Wenn er plausible Werte liefert, beschreibt er die Außenluft direkt an deinem Standort.",
           "location_tracker": "Leer lassen = Home-Standort von Home Assistant. Alternativ kann eine Home-Assistant-Zone (z. B. zone.home) oder für Wohnmobil/Boot ein device_tracker mit GPS-Koordinaten gewählt werden. Automatische Wetter- und Warnprovider folgen dem wirksamen Standort; kurze GPS-Ausfälle verwenden vorübergehend die letzte gültige mobile Position.",
           "weather_source_mode": "Automatisch nach Standort. Eigene Home-Assistant-Wetterinstanz.",
@@ -50,7 +50,7 @@
         },
         "sections": {
           "general": {
-            "name": "🎛️ Grundlage",
+            "name": "Grundlage",
             "description": "Wetter, Warnungen und die Darstellung des Lüftungsassistenten.",
             "data": {
               "weather_entity": "Eigene Wetter-Entity (bei manueller Wetterquelle)",
@@ -61,14 +61,14 @@
               "warning_source_mode": "Warnquelle"
             },
             "data_description": {
-              "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: 🟢 nichts zu tun · 🟡 beobachten · 🟠 Lüften sinnvoll · 🔴 jetzt lüften. Lüftungsampel: 🟢 gute Gelegenheit · 🟡 nur bedingt passend · 🟠/🔴 besser geschlossen lassen. Harte Schutzanweisungen werden immer als 🔒 angezeigt.",
+              "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: Grün nichts zu tun · Gelb beobachten · Orange Lüften sinnvoll · Rot jetzt lüften. Lüftungsampel: Grün gute Gelegenheit · Gelb nur bedingt passend · Orange/Rot besser geschlossen lassen. Harte Schutzanweisungen werden immer als Schloss angezeigt.",
               "location_tracker": "Leer lassen = Home-Standort von Home Assistant. Alternativ kann eine Home-Assistant-Zone (z. B. zone.home) oder für Wohnmobil/Boot ein device_tracker mit GPS-Koordinaten gewählt werden. Automatische Wetter- und Warnprovider folgen dem wirksamen Standort; kurze GPS-Ausfälle verwenden vorübergehend die letzte gültige mobile Position.",
               "weather_source_mode": "Automatisch nach Standort. Eigene Home-Assistant-Wetterinstanz.",
               "warning_source_mode": "Automatisch nach Standort. Nur eigene Home-Assistant-Warninstanz. Automatisch + eigene Warninstanz."
             }
           },
           "outdoor": {
-            "name": "🌤️ Lokale Außenstation",
+            "name": "Lokale Außenstation",
             "description": "Optional. Frische und plausible lokale Messwerte werden je Messgröße vor Wetter-/Luftqualitätsdiensten bevorzugt; fehlende Werte fallen automatisch zurück.",
             "data": {
               "outdoor_temperature": "Außentemperatur überschreiben",
@@ -88,7 +88,7 @@
             }
           },
           "notifications": {
-            "name": "🔔 Benachrichtigungen",
+            "name": "Benachrichtigungen",
             "description": "Lege fest, wohin und bei welchen Ereignissen der Lüftungsassistent eine kurze Nachricht senden darf.",
             "data": {
               "notify_target": "Benachrichtigungsziel (optional)",
@@ -147,14 +147,14 @@
           "show_general_warnings": "Auch allgemeine Warnungen anzeigen"
         },
         "data_description": {
-          "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: 🟢 nichts zu tun · 🟡 beobachten · 🟠 Lüften sinnvoll · 🔴 jetzt lüften. Lüftungsampel: 🟢 gute Gelegenheit · 🟡 nur bedingt passend · 🟠/🔴 besser geschlossen lassen. Harte Schutzanweisungen werden immer als 🔒 angezeigt.",
+          "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: Grün nichts zu tun · Gelb beobachten · Orange Lüften sinnvoll · Rot jetzt lüften. Lüftungsampel: Grün gute Gelegenheit · Gelb nur bedingt passend · Orange/Rot besser geschlossen lassen. Harte Schutzanweisungen werden immer als Schloss angezeigt.",
           "outdoor_co2": "Optionaler eigener CO₂-Sensor draußen. Wenn er plausible Werte liefert, beschreibt er die Außenluft direkt an deinem Standort.",
           "location_tracker": "Leer lassen = Home-Standort von Home Assistant. Alternativ kann hier eine Home-Assistant-Zone (z. B. zone.home) oder für Wohnmobil/Boot ein device_tracker mit GPS-Koordinaten gewählt werden. Automatische Wetter- und Warnprovider folgen dem wirksamen Standort; kurze GPS-Ausfälle verwenden vorübergehend die letzte gültige mobile Position.",
           "show_general_warnings": "Nur zur Information, ohne Einfluss auf Fenstersperren oder Lüftung."
         },
         "sections": {
           "general": {
-            "name": "🎛️ Grundlage",
+            "name": "Grundlage",
             "description": "Wetter, Warnungen und die Darstellung des Lüftungsassistenten.",
             "data": {
               "weather_entity": "Wetterdienst",
@@ -165,14 +165,14 @@
               "warning_source_mode": "Warnquelle"
             },
             "data_description": {
-              "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: 🟢 nichts zu tun · 🟡 beobachten · 🟠 Lüften sinnvoll · 🔴 jetzt lüften. Lüftungsampel: 🟢 gute Gelegenheit · 🟡 nur bedingt passend · 🟠/🔴 besser geschlossen lassen. Harte Schutzanweisungen werden immer als 🔒 angezeigt.",
+              "display_mode": "Beide Ansichten nutzen dieselbe Gesamtbewertung. Lüftungsbedarf: Grün nichts zu tun · Gelb beobachten · Orange Lüften sinnvoll · Rot jetzt lüften. Lüftungsampel: Grün gute Gelegenheit · Gelb nur bedingt passend · Orange/Rot besser geschlossen lassen. Harte Schutzanweisungen werden immer als Schloss angezeigt.",
               "location_tracker": "Leer lassen = Home-Standort von Home Assistant. Alternativ kann hier eine Home-Assistant-Zone (z. B. zone.home) oder für Wohnmobil/Boot ein device_tracker mit GPS-Koordinaten gewählt werden. Automatische Wetter- und Warnprovider folgen dem wirksamen Standort; kurze GPS-Ausfälle verwenden vorübergehend die letzte gültige mobile Position.",
               "weather_source_mode": "Automatisch nach Standort. Eigene Home-Assistant-Wetterinstanz.",
               "warning_source_mode": "Automatisch nach Standort. Nur eigene Home-Assistant-Warninstanz. Automatisch + eigene Warninstanz."
             }
           },
           "outdoor": {
-            "name": "🌤️ Lokale Außenstation",
+            "name": "Lokale Außenstation",
             "description": "Optional. Frische und plausible lokale Messwerte werden je Messgröße vor Wetter-/Luftqualitätsdiensten bevorzugt; fehlende Werte fallen automatisch zurück.",
             "data": {
               "outdoor_temperature": "Außentemperatur überschreiben",
@@ -192,11 +192,12 @@
             }
           },
           "notifications": {
-            "name": "🔔 Benachrichtigungen",
+            "name": "Benachrichtigungen",
             "description": "Lege fest, wohin und bei welchen Ereignissen der Lüftungsassistent eine kurze Nachricht senden darf.",
             "data": {
               "notify_target": "Benachrichtigungsziel (optional)",
-              "notify_triggers": "Benachrichtigen bei (optional)"
+              "notify_triggers": "Benachrichtigen bei (optional)",
+              "prepare_test": "Test für das gespeicherte Ziel vorbereiten"
             }
           },
           "advanced_warnings": {
@@ -235,6 +236,26 @@
         "data": {
           "remote_access_token": "Neuer Long-Lived Access Token"
         }
+      },
+      "notification_test": {
+        "title": "Testbenachrichtigung",
+        "description": "Die Testnachricht geht an {target}. Änderungen im Formular bleiben ungespeichert.",
+        "menu_options": {
+          "send_notification_test": "Testbenachrichtigung senden",
+          "back_to_notifications": "Zurück zu den Einstellungen"
+        }
+      },
+      "test_accepted": {
+        "title": "Home Assistant hat den Versandauftrag angenommen.",
+        "menu_options": {
+          "back_to_notifications": "Zurück zu den Einstellungen"
+        }
+      },
+      "test_failed": {
+        "title": "Versand fehlgeschlagen. Prüfe das gespeicherte Ziel.",
+        "menu_options": {
+          "back_to_notifications": "Zurück zu den Einstellungen"
+        }
       }
     },
     "error": {
@@ -245,6 +266,7 @@
       "admin_required": "Der verwendete Home-Assistant-Benutzer benötigt Administratorrechte für die Remote-Verbindung.",
       "duplicate_remote": "Diese Tailscale-Gegenstelle ist bereits als Remote-Verbindung eingerichtet.",
       "manual_weather_required": "Bei manueller Wetterquelle muss eine eigene weather.*-Entity gewählt werden.",
+      "wrong_gas": "Die Geräteklasse des Sensors passt nicht zum ausgewählten Schadstoff.",
       "warning_source_missing": "Die zuvor ausgewählte Warnquelle ist nicht mehr verfügbar. Wähle eine vorhandene Warnintegration oder wechsle zur automatischen Auswahl.",
       "manual_warning_required": "Bei eigener/zusätzlicher Warnquelle muss eine Warninstanz gewählt werden."
     },
@@ -276,10 +298,10 @@
             "co2_entity": "CO₂ (optional)",
             "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
             "climate_entity": "Climate-Entity für Solltemperatur (optional)",
-            "target_temperature": "🌡️ Fallback-Solltemperatur",
+            "target_temperature": "Fallback-Solltemperatur",
             "surface_temperature": "Kalte/kritische Oberflächentemperatur für Feuchteschutz (optional)",
-            "night_advice_start_time": "🌙 Nacht-Hinweis anzeigen ab",
-            "night_advice_end_time": "🌙 Nacht-Hinweis anzeigen bis",
+            "night_advice_start_time": "Nacht-Hinweis anzeigen ab",
+            "night_advice_end_time": "Nacht-Hinweis anzeigen bis",
             "remote_share": "Diesen Raum für Remote-Abfragen freigeben",
             "room_notify_triggers": "Benachrichtigen für diesen Raum",
             "area_id": "Home-Assistant-Bereich (optional)",
@@ -300,24 +322,24 @@
           },
           "sections": {
             "room_climate": {
-              "name": "🌡️ Raumklima",
+              "name": "Raumklima",
               "description": "Wähle vorhandene Home-Assistant-Sensoren für die Raumtemperatur und Luftfeuchtigkeit.",
               "data": {
                 "indoor_temperature": "Innentemperatur",
                 "indoor_humidity": "Innenluftfeuchtigkeit",
                 "climate_entity": "Climate-Entity für Solltemperatur (optional)",
-                "target_temperature": "🌡️ Fallback-Solltemperatur"
+                "target_temperature": "Fallback-Solltemperatur"
               },
               "data_description": {
                 "target_temperature": "Wird verwendet, wenn keine passende Solltemperatur aus einer Climate-Entity verfügbar ist."
               }
             },
             "room_night": {
-              "name": "🌙 Nachtlüftung",
+              "name": "Nachtlüftung",
               "description": "Lege fest, in welchem Zeitfenster der zusätzliche Nacht-Hinweis sichtbar sein darf.",
               "data": {
-                "night_advice_start_time": "🌙 Nacht-Hinweis anzeigen ab",
-                "night_advice_end_time": "🌙 Nacht-Hinweis anzeigen bis"
+                "night_advice_start_time": "Nacht-Hinweis anzeigen ab",
+                "night_advice_end_time": "Nacht-Hinweis anzeigen bis"
               },
               "data_description": {
                 "night_advice_start_time": "Ab dieser Uhrzeit kann der Lüftungsassistent einen Nacht-Hinweis anzeigen. 22:00 bedeutet nur „ab dann prüfen“, nicht automatisch „ab dann lüften“.",
@@ -325,7 +347,7 @@
               }
             },
             "room_sensors": {
-              "name": "🧪 Zusatzsensoren",
+              "name": "Zusatzsensoren",
               "description": "Optional. CO₂, Oberflächentemperatur sowie PM2,5/PM10, VOC/NO₂ (Index oder Rohwert) und Formaldehyd können die Innenluftbewertung erweitern. Fehlende Sensoren werden vollständig ignoriert.",
               "data": {
                 "co2_entity": "CO₂ (optional)",
@@ -338,7 +360,7 @@
               }
             },
             "room_openings": {
-              "name": "🪟 Fenster & Türen",
+              "name": "Fenster & Türen",
               "description": "Optional. Damit erkennt der Lüftungsassistent laufende Lüftungen und kann sie nach einem Neustart fortführen.",
               "data": {
                 "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
@@ -349,14 +371,14 @@
               }
             },
             "room_remote": {
-              "name": "🔗 Remote-Freigabe",
+              "name": "Remote-Freigabe",
               "description": "Optional. Nur freigegebene Räume können von einer verbundenen Instanz ausgewählt und abgefragt werden.",
               "data": {
                 "remote_share": "Diesen Raum für Remote-Abfragen freigeben"
               }
             },
             "room_notifications": {
-              "name": "🔔 Raum-Benachrichtigungen",
+              "name": "Raum-Benachrichtigungen",
               "description": "Optional. Diese Meldungen gelten nur für diesen Raum. Aktiviere sie bewusst pro Raum, wenn du mehrere getrennte Lüftungshinweise möchtest.",
               "data": {
                 "room_notify_triggers": "Benachrichtigen für diesen Raum"
@@ -373,10 +395,10 @@
             "co2_entity": "CO₂ (optional)",
             "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
             "climate_entity": "Climate-Entity für Solltemperatur (optional)",
-            "target_temperature": "🌡️ Fallback-Solltemperatur",
+            "target_temperature": "Fallback-Solltemperatur",
             "surface_temperature": "Kalte/kritische Oberflächentemperatur für Feuchteschutz (optional)",
-            "night_advice_start_time": "🌙 Nacht-Hinweis anzeigen ab",
-            "night_advice_end_time": "🌙 Nacht-Hinweis anzeigen bis",
+            "night_advice_start_time": "Nacht-Hinweis anzeigen ab",
+            "night_advice_end_time": "Nacht-Hinweis anzeigen bis",
             "remote_share": "Diesen Raum für Remote-Abfragen freigeben",
             "room_notify_triggers": "Benachrichtigen für diesen Raum",
             "area_id": "Home-Assistant-Bereich (optional)",
@@ -398,24 +420,24 @@
           },
           "sections": {
             "room_climate": {
-              "name": "🌡️ Raumklima",
+              "name": "Raumklima",
               "description": "Pflichtwerte und deine persönliche Wunschtemperatur.",
               "data": {
                 "indoor_temperature": "Innentemperatur",
                 "indoor_humidity": "Innenluftfeuchtigkeit",
                 "climate_entity": "Climate-Entity für Solltemperatur (optional)",
-                "target_temperature": "🌡️ Fallback-Solltemperatur"
+                "target_temperature": "Fallback-Solltemperatur"
               },
               "data_description": {
                 "target_temperature": "Wird verwendet, wenn keine passende Solltemperatur aus einer Climate-Entity verfügbar ist."
               }
             },
             "room_night": {
-              "name": "🌙 Nachtlüftung",
+              "name": "Nachtlüftung",
               "description": "Lege fest, in welchem Zeitfenster der zusätzliche Nacht-Hinweis sichtbar sein darf.",
               "data": {
-                "night_advice_start_time": "🌙 Nacht-Hinweis anzeigen ab",
-                "night_advice_end_time": "🌙 Nacht-Hinweis anzeigen bis"
+                "night_advice_start_time": "Nacht-Hinweis anzeigen ab",
+                "night_advice_end_time": "Nacht-Hinweis anzeigen bis"
               },
               "data_description": {
                 "night_advice_start_time": "Ab dieser Uhrzeit kann der Lüftungsassistent einen Nacht-Hinweis anzeigen. 22:00 bedeutet nur „ab dann prüfen“, nicht automatisch „ab dann lüften“.",
@@ -423,7 +445,7 @@
               }
             },
             "room_sensors": {
-              "name": "🧪 Zusatzsensoren",
+              "name": "Zusatzsensoren",
               "description": "Optional. CO₂, Oberflächentemperatur sowie PM2,5/PM10, VOC/NO₂ (Index oder Rohwert) und Formaldehyd können die Innenluftbewertung erweitern. Fehlende Sensoren werden vollständig ignoriert.",
               "data": {
                 "co2_entity": "CO₂ (optional)",
@@ -436,7 +458,7 @@
               }
             },
             "room_openings": {
-              "name": "🪟 Fenster & Türen",
+              "name": "Fenster & Türen",
               "description": "Optional. Damit erkennt der Lüftungsassistent laufende Lüftungen und kann sie nach einem Neustart fortführen.",
               "data": {
                 "window_entities": "Fenster/Türen und motorisierte Fenster (optional)",
@@ -447,14 +469,14 @@
               }
             },
             "room_remote": {
-              "name": "🔗 Remote-Freigabe",
+              "name": "Remote-Freigabe",
               "description": "Optional. Nur freigegebene Räume können von einer verbundenen Instanz ausgewählt und abgefragt werden.",
               "data": {
                 "remote_share": "Diesen Raum für Remote-Abfragen freigeben"
               }
             },
             "room_notifications": {
-              "name": "🔔 Raum-Benachrichtigungen",
+              "name": "Raum-Benachrichtigungen",
               "description": "Optional. Diese Meldungen gelten nur für diesen Raum. Aktiviere sie bewusst pro Raum, wenn du mehrere getrennte Lüftungshinweise möchtest.",
               "data": {
                 "room_notify_triggers": "Benachrichtigen für diesen Raum"
@@ -468,6 +490,8 @@
         "remote_read_only": "Remote-/Tailscale-Verbindungen sind schreibgeschützt. Räume können nur einem lokalen Lüftungsassistenten hinzugefügt werden."
       },
       "error": {
+        "wrong_gas": "Die Geräteklasse des Sensors passt nicht zum ausgewählten Schadstoff.",
+        "missing_measurements": "Bitte Innentemperatur und Luftfeuchtigkeit auswählen.",
         "room_name_empty": "Bitte gib einen eigenen Raumnamen ein oder wähle einen vorhandenen Home-Assistant-Bereich aus.",
         "room_name_duplicate": "Dieser Raumname wird in dieser Instanz bereits verwendet.",
         "area_not_found": "Der ausgewählte Home-Assistant-Bereich existiert nicht mehr. Bitte wähle einen anderen Bereich oder entferne die Auswahl."
@@ -616,7 +640,7 @@
     },
     "notify_triggers": {
       "options": {
-        "airing_recommended": "Lüften ist wieder sinnvoll",
+        "airing_recommended": "Außenbedingungen wieder günstig, auch ohne Lüftungsbedarf",
         "airing_finished": "Lüften kann beendet werden",
         "air_danger": "Ernste Außenluftwarnungen / schlechte Luftqualität",
         "air_caution": "Außenluft-Vorsicht / mäßige Luftqualität",
@@ -628,13 +652,13 @@
     },
     "display_mode": {
       "options": {
-        "ventilation": "Lüftungsampel · 🟢 gut zum Lüften · 🟡 nur bedingt passend · 🟠/🔴 besser geschlossen",
-        "room_air": "Lüftungsbedarf · 🟢 nichts zu tun · 🟡 beobachten · 🟠 sinnvoll · 🔴 jetzt lüften"
+        "ventilation": "Lüftungsampel · Grün gut zum Lüften · Gelb nur bedingt passend · Orange/Rot besser geschlossen",
+        "room_air": "Lüftungsbedarf · Grün nichts zu tun · Gelb beobachten · Orange sinnvoll · Rot jetzt lüften"
       }
     },
     "room_notify_triggers": {
       "options": {
-        "airing_recommended": "Lüften ist wieder sinnvoll",
+        "airing_recommended": "Außenbedingungen wieder günstig, auch ohne Lüftungsbedarf",
         "airing_finished": "Lüften kann beendet werden"
       }
     },
@@ -711,33 +735,33 @@
     "duration_until_targets": "Bis die Luft wieder gut ist",
     "duration_warming": "5–10 Minuten",
     "duration_while_temperature_helps": "Solange sich die Raumtemperatur verbessert. Der Sollwert muss dabei nicht zwingend erreicht werden.",
-    "night_advice_a_short_airing_now_can_cool_and_dry": "🌙 Jetzt kurz lüften kann gut abkühlen und trocknen.",
-    "night_advice_a_short_airing_now_can_cool_the_room": "🌙 Jetzt kurz lüften kann gut abkühlen.",
-    "night_advice_a_short_airing_now_can_help_dry_the": "🌙 Kurzes Lüften kann jetzt beim Trocknen helfen.",
-    "night_advice_a_short_airing_now_can_make_sense": "🌙 Kurzes Lüften kann jetzt sinnvoll sein.",
-    "night_advice_air_later_between_around": "🌙 Später lüften: Zwischen etwa {start} und {end} wird es draußen deutlich {change}. Bis dahin kannst du die Fenster geschlossen lassen.",
+    "night_advice_a_short_airing_now_can_cool_and_dry": "Jetzt kurz lüften kann gut abkühlen und trocknen.",
+    "night_advice_a_short_airing_now_can_cool_the_room": "Jetzt kurz lüften kann gut abkühlen.",
+    "night_advice_a_short_airing_now_can_help_dry_the": "Kurzes Lüften kann jetzt beim Trocknen helfen.",
+    "night_advice_a_short_airing_now_can_make_sense": "Kurzes Lüften kann jetzt sinnvoll sein.",
+    "night_advice_air_later_between_around": "Später lüften: Zwischen etwa {start} und {end} wird es draußen deutlich {change}. Bis dahin kannst du die Fenster geschlossen lassen.",
     "night_advice_also_keep_in_mind": "Zusätzlich beachten: {value}.",
-    "night_advice_better_avoid_long_airing_tonight_outdoor_air_is": "🌙 Heute Nacht lieber nicht länger lüften: Die Außenluft ist gerade sehr stark belastet.",
-    "night_advice_better_avoid_long_airing_tonight_wind_weather_or": "🌙 Heute Nacht lieber nicht länger lüften: Wind, Wetter oder eine Warnung sprechen klar dagegen.",
+    "night_advice_better_avoid_long_airing_tonight_outdoor_air_is": "Heute Nacht lieber nicht länger lüften: Die Außenluft ist gerade sehr stark belastet.",
+    "night_advice_better_avoid_long_airing_tonight_wind_weather_or": "Heute Nacht lieber nicht länger lüften: Wind, Wetter oder eine Warnung sprechen klar dagegen.",
     "night_advice_however_the_forecast_does_not_confirm_a_sufficiently": "Der Forecast bestätigt aber kein ausreichend langes, zusammenhängendes und mildes Zeitfenster.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much": "🌙 Heute bringt längeres Nachtlüften zum Trocknen wenig: Die Außenluft wird voraussichtlich nicht verlässlich trockener als die Raumluft.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much_2": "🌙 Heute bringt längeres Nachtlüften insgesamt wenig: Weder Kühlung noch Trocknung sind über längere Zeit verlässlich günstig.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much_3": "🌙 Heute bringt längeres Nachtlüften zum Kühlen wenig: Draußen wird es voraussichtlich nicht ausreichend kühler als die aktuell {indoor_temp} im Raum.",
-    "night_advice_longer_ventilation_may_make_sense_later_between_around": "🌙 Später könnte sich längeres Lüften lohnen: Zwischen etwa {start} und {end} wird es draußen {change}. Allerdings: {detail}.{live_note}",
-    "night_advice_no_long_night_airing_tonight_the_outdoor_air": "🌙 Heute keine längere Nachtlüftung: Später wäre die Außenluft zwar hilfreich, wird dafür aber zu kalt. Bei Bedarf lieber kurz stoßlüften.",
-    "night_advice_no_long_night_airing_tonight_the_outdoor_air_2": "🌙 Heute keine längere Nachtlüftung: Die Außenluft wäre zwar zum Trocknen hilfreich, ist für langes Offenlassen aber zu warm. Bei Bedarf lieber kurz stoßlüften.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much": "Heute bringt längeres Nachtlüften zum Trocknen wenig: Die Außenluft wird voraussichtlich nicht verlässlich trockener als die Raumluft.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much_2": "Heute bringt längeres Nachtlüften insgesamt wenig: Weder Kühlung noch Trocknung sind über längere Zeit verlässlich günstig.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much_3": "Heute bringt längeres Nachtlüften zum Kühlen wenig: Draußen wird es voraussichtlich nicht ausreichend kühler als die aktuell {indoor_temp} im Raum.",
+    "night_advice_longer_ventilation_may_make_sense_later_between_around": "Später könnte sich längeres Lüften lohnen: Zwischen etwa {start} und {end} wird es draußen {change}. Allerdings: {detail}.{live_note}",
+    "night_advice_no_long_night_airing_tonight_the_outdoor_air": "Heute keine längere Nachtlüftung: Später wäre die Außenluft zwar hilfreich, wird dafür aber zu kalt. Bei Bedarf lieber kurz stoßlüften.",
+    "night_advice_no_long_night_airing_tonight_the_outdoor_air_2": "Heute keine längere Nachtlüftung: Die Außenluft wäre zwar zum Trocknen hilfreich, ist für langes Offenlassen aber zu warm. Bei Bedarf lieber kurz stoßlüften.",
     "night_advice_still_follow_the_main_card_s_current_ventilation": "Den aktuellen Lüftungshinweis der Hauptkarte trotzdem jetzt beachten.",
-    "night_advice_the_longer_night_airing_window_is_expected_between": "🌙 Das längere Nachtfenster beginnt voraussichtlich zwischen etwa {start} und {end}. Für den aktuellen Lüftungsbedarf gilt aber weiterhin die Hauptkarte – nicht bis dahin geschlossen halten.",
+    "night_advice_the_longer_night_airing_window_is_expected_between": "Das längere Nachtfenster beginnt voraussichtlich zwischen etwa {start} und {end}. Für den aktuellen Lüftungsbedarf gilt aber weiterhin die Hauptkarte – nicht bis dahin geschlossen halten.",
     "night_advice_the_outdoor_air_is_too_cold_or_the_otherwise": "Für langes Offenlassen ist die Außenluft zu kalt bzw. der Temperaturunterschied zu groß.",
     "night_advice_the_outdoor_air_is_too_cold_or_the_when": "Ab etwa {limit} wird es für langes Offenlassen deutlich zu kalt.",
     "night_advice_the_outdoor_air_is_too_warm_or_the_otherwise": "Für langes Offenlassen ist die Außenluft zu warm bzw. der Temperaturunterschied zu groß.",
     "night_advice_the_outdoor_air_is_too_warm_or_the_when": "Ab etwa {limit} wird es für langes Offenlassen deutlich zu warm.",
     "night_advice_there_are_a_few_drawbacks": "ein paar Punkte sprechen dagegen",
-    "night_advice_there_are_some_helpful_periods_but_no_sufficiently": "🌙 Es gibt einzelne hilfreiche Phasen, aber kein ausreichend langes zusammenhängendes Zeitfenster für längeres Nachtlüften.",
-    "night_advice_there_is_no_reliable_long_night_airing_window": "🌙 Für längeres Nachtlüften gibt es heute kein verlässliches Zeitfenster. Der aktuelle Lüftungshinweis der Hauptkarte gilt davon unabhängig weiter.",
-    "night_advice_there_is_no_sufficiently_long_continuous_night_window": "🌙 Heute gibt es kein ausreichend langes zusammenhängendes Nachtfenster, das gleichzeitig sinnvoll kühlt und die Feuchtesituation nicht verschlechtert.",
-    "night_advice_ventilate_tonight_it_is_already": "🌙 Heute Nacht lüften: Draußen ist es bereits {change}. Bis etwa {end} bleiben die Bedingungen voraussichtlich günstig.",
-    "night_advice_ventilation_tonight_may_make_sense_but_there_are": "🌙 Heute Nacht könnte Lüften sinnvoll sein, allerdings mit Einschränkungen: {detail}.",
+    "night_advice_there_are_some_helpful_periods_but_no_sufficiently": "Es gibt einzelne hilfreiche Phasen, aber kein ausreichend langes zusammenhängendes Zeitfenster für längeres Nachtlüften.",
+    "night_advice_there_is_no_reliable_long_night_airing_window": "Für längeres Nachtlüften gibt es heute kein verlässliches Zeitfenster. Der aktuelle Lüftungshinweis der Hauptkarte gilt davon unabhängig weiter.",
+    "night_advice_there_is_no_sufficiently_long_continuous_night_window": "Heute gibt es kein ausreichend langes zusammenhängendes Nachtfenster, das gleichzeitig sinnvoll kühlt und die Feuchtesituation nicht verschlechtert.",
+    "night_advice_ventilate_tonight_it_is_already": "Heute Nacht lüften: Draußen ist es bereits {change}. Bis etwa {end} bleiben die Bedingungen voraussichtlich günstig.",
+    "night_advice_ventilation_tonight_may_make_sense_but_there_are": "Heute Nacht könnte Lüften sinnvoll sein, allerdings mit Einschränkungen: {detail}.",
     "reason_air_hazard_caution": "Es gibt einen Hinweis auf mögliche Schadstoffe in der Außenluft. Lüfte vorsichtshalber nur, wenn es wirklich nötig ist.",
     "reason_air_hazard_danger": "Es gibt eine Warnung vor Schadstoffen oder einem Gasaustritt in der Außenluft. Lass Fenster und Türen deshalb geschlossen.",
     "reason_air_smoke_caution": "In der Umgebung wird Rauch oder Brandrauch gemeldet. Wenn es nicht dringend nötig ist, warte mit dem Lüften besser noch etwas.",
@@ -812,14 +836,16 @@
     "reason_weather_danger": "Aktuell gilt eine Unwetterwarnung, bei der offene Fenster ungünstig sind. Lass sie vorerst geschlossen.",
     "reason_weather_exceptional_danger": "Der Wetterdienst meldet eine außergewöhnliche Wetterlage. Lass die Fenster vorsichtshalber geschlossen.",
     "reason_weather_hail_caution": "Es besteht eine Hagelwarnung. Wenn möglich, lass die Fenster geschlossen, bis die Warnung vorbei ist.",
-    "reason_weather_hail_danger": "Es gilt eine Unwetterwarnung mit Hagel. Lass die Fenster geschlossen, bis die Lage vorbei ist.",
+    "reason_weather_ice_pellets_danger": "Es wurden Eiskörner gemeldet. Lass die Fenster vorsorglich geschlossen.",
+    "reason_weather_hailstorm_danger": "Es wurde ein Gewitter mit Hagel gemeldet.",
+    "reason_weather_hail_danger": "Es gilt eine Unwetterwarnung mit Hagel.",
     "reason_weather_heavy_rain_caution": "Es wird vor Starkregen gewarnt. Wenn es nicht dringend nötig ist, warte mit dem Lüften besser noch etwas.",
     "reason_weather_heavy_rain_current": "Draußen regnet es gerade kräftig. Wenn Lüften nicht nötig ist, warte besser, bis der Regen nachlässt.",
     "reason_weather_heavy_rain_danger": "Es gilt eine Unwetterwarnung vor heftigem Starkregen. Lass die Fenster besser geschlossen, bis sich die Lage beruhigt.",
     "reason_weather_storm_caution": "Es wird vor stürmischem Wetter gewarnt. Offene Fenster sind gerade keine gute Idee; warte besser noch etwas.",
     "reason_weather_storm_danger": "Es gilt eine Unwetterwarnung vor Sturm. Lass Fenster und Türen geschlossen, bis sich die Lage beruhigt.",
     "reason_weather_thunderstorm_caution": "Bei der aktuellen Gewitterlage ist ein offenes Fenster ungünstig. Warte wenn möglich mit dem Lüften, bis es ruhiger ist.",
-    "reason_weather_thunderstorm_danger": "Aktuell spricht eine Gewitterlage klar gegen offene Fenster. Lass die Fenster geschlossen, bis es wieder ruhiger ist.",
+    "reason_weather_thunderstorm_danger": "Bei diesem Gewitter sollten die Fenster geschlossen sein.",
     "reason_wind_or_gusts_are_very_strong_right_now": "Wind bzw. Böen sind aktuell sehr kräftig{speed_text}. Ein offenes Fenster ist unter diesen Bedingungen ungünstig; lass es besser geschlossen.",
     "rec_better_close": "Besser wieder schließen",
     "rec_can_close": "Du kannst das Fenster schließen",
@@ -938,12 +964,13 @@
     "tradeoff_reason_there_is_an_outdoor_air_advisory_though": "Es gilt jedoch ein Außenluft-Hinweis.",
     "tradeoff_reason_weather_conditions_are_unfavorable_at_the_same_time": "Gleichzeitig sind die Wetterbedingungen ungünstig.",
     "notify_title": "Lüftungsassistent · {room}",
-    "notify_airing_recommended": "In {room} ist Lüften jetzt wieder sinnvoll.",
+    "notify_airing_recommended": "Bei den aktuellen Außenbedingungen ist Lüften in {room} wieder sinnvoll.",
     "notify_airing_finished": "{room}: Genug gelüftet. Du kannst die Fenster schließen.",
     "notify_air_danger": "In {room} ist noch ein Fenster oder eine Tür offen, obwohl die Außenluft stark belastet ist oder eine ernste Warnung gilt. Bitte schließe es bei einer Schutzwarnung sofort; bei hoher Luftbelastung prüfe die aktuelle Empfehlung.",
     "notify_air_caution": "{room}: Fenster oder Tür offen, obwohl ein Luftqualitätshinweis gilt. Bitte prüfen.",
     "notify_weather_danger": "In {room} ist noch ein Fenster oder eine Tür offen, obwohl eine ernste Wetterwarnung gilt. Bitte prüfen und bei Bedarf schließen.",
     "notify_weather_caution": "{room}: Fenster oder Tür offen, obwohl ein Wetterhinweis gilt. Bitte prüfen.",
+    "notify_official_warning_unknown": "Für {room} gilt eine Schutzanweisung. Fenster und Türen geschlossen halten. Der vollständige Kontaktstatus ist unbekannt.",
     "notify_official_warning_closed": "Für {room} ist eine offizielle Schutzanweisung aktiv. Die überwachten Fenster und Türen sind aktuell geschlossen – bitte geschlossen halten und die amtlichen Hinweise beachten.",
     "notify_all_clear": "{room}: Entwarnung. Die Schutzsperre ist aufgehoben. Aktuelle Bedingungen gelten wieder.",
     "device_room_model": "Raum-Lüftungsassistent",
@@ -1020,6 +1047,13 @@
     "ui_metric_formaldehyde": "Formaldehyd",
     "ui_metric_indoor_temperature_open": "Innentemperatur öffnen",
     "ui_metric_outdoor_temperature_open": "Außentemperatur öffnen",
+    "ui_metric_thermostat_fallback": "Thermostatwert nicht verfügbar. Es gilt die eingestellte Ersatztemperatur.",
+    "ui_warning_source_partial": "Einige NINA-Warnquellen sind nicht verfügbar.",
+    "ui_warning_source_unavailable": "Warnungen können derzeit nicht vollständig abgerufen werden.",
+    "ui_warning_source_country": "Das Land für die Warnungen konnte nicht ermittelt werden.",
+    "ui_warning_source_unsupported": "Für dieses Land ist keine automatische Warnquelle verfügbar.",
+    "night_optional_end": "Längeres Nachtlüften war bis {end} Uhr geplant. Du kannst das Fenster schon jetzt schließen.",
+    "night_forecast_wind": "Für die Nacht ist starker Wind vorhergesagt. Lass die Fenster nicht über Nacht offen.",
     "ui_metric_thermostat_open": "Thermostat öffnen",
     "ui_metric_indoor_humidity_open": "Innenfeuchte öffnen",
     "ui_metric_outdoor_humidity_open": "Außenfeuchte öffnen",
@@ -1039,7 +1073,7 @@
     "ui_details_show": "Details anzeigen",
     "ui_details_hide": "Details ausblenden",
     "ui_night_title": "Nachtlüften",
-    "ui_duration": "⏱️ Empfohlene Lüftungsdauer:",
+    "ui_duration": "Empfohlene Lüftungsdauer:",
     "ui_hint": "Messwerte antippen für Verlauf · farbigen Statusbereich antippen für Details",
     "ui_picker_room_name": "Lüftungsassistent – Raum",
     "ui_picker_room_description": "Detaillierte Lüftungsempfehlung für einen einzelnen Raum.",
@@ -1186,8 +1220,6 @@
     "ui_history_history_preferences_are_damaged_or_unreadable": "Historien-Einstellungen sind beschädigt oder nicht lesbar (schreibgeschützt). Bitte Speicherdatei prüfen.",
     "ui_history_history_entity_registration_could_not_be": "Historien-Registrierung konnte nicht überprüft werden",
     "ui_history_history_helper_registration_failed_after_repeated": "Historien-Sensoranlage nach mehreren Versuchen fehlgeschlagen",
-    "ui_history_decision_history_could_not_be_enabled": "Entscheidungsaufzeichnung konnte nicht gestartet werden.",
-    "ui_history_recording_could_not_be_enabled_check": "Aufzeichnung konnte nicht aktiviert werden (Administratorrechte/Recorder prüfen).",
     "ui_history_failurecount_history_source_s_unavailable_other": "{failureCount} Verlaufsquelle(n) derzeit nicht abrufbar; verfügbare Kurven bleiben sichtbar.",
     "ui_history_history_loading_failed_check_the_ha": "Historie konnte nicht vollständig geladen werden. Bitte HA-Protokoll und Berechtigungen prüfen.",
     "ui_history_sensor_unavailable_last_known_value": "Sensor nicht verfügbar – letzter bekannter Wert",
@@ -1228,6 +1260,7 @@
     "ui_history_hours_short": "{count} h",
     "ui_history_days_short": "{count} T",
     "pollutant_index": "{pollutant}-Index",
+    "hourly_critical_co2": "Der CO₂-Wert im Raum ist kritisch hoch.",
     "hourly_inside_co2": "Der CO₂-Wert im Raum ist erhöht.",
     "hourly_inside_air": "Die Schadstoffbelastung im Raum ist erhöht.",
     "hourly_surface": "An der gemessenen Oberfläche besteht Schimmelrisiko.",
@@ -1249,6 +1282,54 @@
     "hourly_closed": "Unter den aktuellen Bedingungen überwiegt kein Vorteil des Lüftens.",
     "hourly_finish": "Weiteres Lüften bringt aktuell keinen eindeutigen Vorteil.",
     "hourly_watch": "Ob Lüften hilft, hängt vom weiteren Verlauf der Messwerte ab.",
-    "hourly_neutral": "Die aktuellen Messwerte erfordern kein zusätzliches Lüften."
+    "reason_confirming": "Die Empfehlung bleibt bestehen, bis eine weitere Messung die Änderung bestätigt.",
+    "hourly_neutral": "Die aktuellen Messwerte erfordern kein zusätzliches Lüften.",
+    "notify_test_title": "Lüftungsassistent · Test",
+    "notify_test_body": "Dies ist eine Testbenachrichtigung. Du musst nichts unternehmen.",
+    "ui_editor_card_scale": "Kartengröße",
+    "ui_editor_font_scale": "Schriftgröße",
+    "ui_editor_icon_scale": "Symbolgröße",
+    "ui_editor_stripe": "Stärke des Statusstreifens",
+    "ui_editor_frame": "Rahmen bei ausgeklappter Karte",
+    "ui_editor_tint": "Dezenter Statushintergrund",
+    "ui_editor_value_first": "Messwert zuerst",
+    "ui_editor_highlight": "Entscheidende Messwerte hervorheben",
+    "ui_editor_show_hint": "Bedienungshinweis anzeigen",
+    "ui_editor_reason_detail": "Umfang der Begründung",
+    "ui_editor_full": "Ausführlich",
+    "ui_editor_show_window_count": "Anzahl geöffneter Fenster",
+    "ui_editor_priority": "Nach Handlungsbedarf sortieren",
+    "ui_editor_summary": "Zusammenfassung je Installation",
+    "ui_editor_area_icons": "Bereichssymbole anzeigen",
+    "ui_editor_show_windows": "Fensteröffnungsphasen anzeigen",
+    "ui_editor_window_opacity": "Intensität der Markierung",
+    "ui_editor_export": "Aktuellen Verlauf als CSV exportieren",
+    "ui_editor_export_empty": "Für diese Auswahl ist noch kein Verlauf geladen.",
+    "ui_history_day": "Tag im Verlauf",
+    "ui_history_open_period": "Fenster geöffnet",
+    "ui_history_time_csv": "Zeitpunkt (UTC)",
+    "ui_history_name_csv": "Messgröße",
+    "ui_history_value_csv": "Messwert",
+    "ui_history_unit_csv": "Einheit",
+    "ui_metric_co2_delta": "CO₂-Differenz innen − außen",
+    "ui_overview_act": "Handlungsbedarf",
+    "ui_overview_watch": "Beobachten",
+    "ui_overview_rest": "Kein Lüften nötig",
+    "ui_overview_protect": "Sicherheitssperre",
+    "ui_overview_uncertain": "Bewertung offen",
+    "ui_explain_factors": "Berücksichtigte Messwerte sind {factors}.",
+    "ui_explain_limit": "Gegen das Öffnen spricht die Wetterlage mit {factors}.",
+    "ui_editor_reason_compact": "Kompakt",
+    "ui_explain_factor": "Maßgeblich für die Empfehlung ist {factor}.",
+    "ui_explain_co2_active": "Der CO₂-Wert im Raum ist erhöht.",
+    "ui_explain_co2_confirmation": "Bei kleinen Rückgängen bestätigt eine zweite Messung die Änderung.",
+    "ui_explain_co2": "Ab {high} ppm bleibt der erhöhte Lüftungsbedarf bestehen, bis der CO₂-Wert unter {low} ppm fällt.",
+    "ui_explain_moisture": "Die trockenere Außenluft kann Feuchtigkeit aus dem Raum abführen.",
+    "ui_explain_cool": "Die Außenluft kann den Raum in Richtung Zieltemperatur abkühlen.",
+    "ui_explain_warm": "Die Außenluft kann den Raum in Richtung Zieltemperatur erwärmen.",
+    "ui_explain_stalled": "Die absolute Feuchte sinkt nicht mehr ausreichend. Auch nach dem Schließen kann die Raumluft noch zu feucht sein.",
+    "ui_explain_lock": "Der Schutz hat Vorrang vor dem Lüftungsbedarf. Die anderen Raumwerte heben die Sperre nicht auf.",
+    "ui_explain_brief": "Durch den Temperaturunterschied würde längeres Lüften den Raum zu stark abkühlen.",
+    "ui_source_backup": "Ersatzquelle"
   }
 }

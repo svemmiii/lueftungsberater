@@ -57,6 +57,8 @@ async def async_setup_entry(
 class RoomDangerBinarySensor(LueftungsberaterRoomEntity, BinarySensorEntity):
     """Critical ventilation danger for one room."""
 
+    _attr_entity_registry_visible_default = False
+
     _unrecorded_attributes = frozenset({MATCH_ALL})
 
     _attr_device_class = BinarySensorDeviceClass.SAFETY
@@ -112,7 +114,7 @@ def recommendation_state(result, *, reliable=True) -> bool | None:
 class RoomRecommendationBinarySensor(LueftungsberaterRoomEntity, BinarySensorEntity):
     """Read-only recommendation. Never restore an old opening instruction."""
 
-    _attr_entity_registry_enabled_default = False
+    _attr_entity_registry_enabled_default = True
     _attr_translation_key = "ventilation_recommended"
     _attr_icon = "mdi:window-open-variant"
     _unrecorded_attributes = frozenset({MATCH_ALL})

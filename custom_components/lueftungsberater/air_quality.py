@@ -1,9 +1,4 @@
-"""Compact local outdoor-air-quality context for Lüftungsassistent.
-
-The UBA LQI remains the absolute health-oriented classification. This tracker
-adds only local context (typical/unusual and a short trend) and deliberately
-keeps a fixed-size persistent memory instead of a second raw-history database.
-"""
+"""Track local outdoor pollutant baselines."""
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -81,6 +81,16 @@ assert.equal(remoteRow.status,'green');
 assert.match(remoteRow.icon,/window-open/);
 assert.equal(remoteRow.recommendation,'Jetzt lüften');
 assert.equal(remoteRow.windowOpen,false,'unknown contact cannot prove physical open');
+for (const mode of ["ventilation", "room_air"]) {
+  for (const reason of ["old_advice", "incomplete_data"]) {
+    const attributes = {...legacyAttrs, display_mode: mode, reason_key: reason,
+      window_data_status: "current", has_window_contacts: true};
+    const room = {entity_id: "sensor.room", state: "unknown", attributes};
+    const expected = reason === "incomplete_data";
+    assert.equal(overview._roomFromLocal(room, 0).windowOpen, expected);
+    assert.equal(overview._remoteRoom({id: "home"}, room, 0).windowOpen, expected);
+  }
+}
 const recentRow=overview._remoteRoom({id:'remote-house'},
   {id:'r2',name:'Schlafzimmer',state:'open_now',attributes:{...legacyAttrs,
     action_semantics_version:undefined,perspective_semantics_version:2,

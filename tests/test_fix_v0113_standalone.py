@@ -71,6 +71,6 @@ def test_index_sensor_filter_has_narrow_fallback():
 
 def test_sensor_passes_only_confirmed_short_term_co2_value():
     s=(SRC/'sensor.py').read_text()
-    assert 'r.reason_args.get("co2_minutes_to_2000")' in s
+    assert 'getattr(getattr(snapshot, "inputs", None), "co2_minutes_to_2000", None)' in s
     assert 'night_args["co2_minutes_to_2000"] = confirmed_co2_minutes' in s
     assert 'night_args["local_timezone"] = self.hass.config.time_zone' in s

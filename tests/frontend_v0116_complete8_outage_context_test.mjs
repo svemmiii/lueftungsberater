@@ -85,4 +85,4 @@ assert.equal(temperature.length,3);
 assert.equal(temp._outageRuns(temperature,T-6*H,T).length,0);
 assert.ok(Math.abs(temperature[0].v-20)<1e-8);
 assert.ok(Math.abs(temperature[2].v-21)<1e-8);
-console.log('PASS COMPLETE8: newest seed, historical window, incompatible units, valid conversion and cursor safety');
+console.log('PASS newest seed, historical window, incompatible units, valid conversion and cursor safety');

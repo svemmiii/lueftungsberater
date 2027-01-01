@@ -103,4 +103,4 @@ const rotated=(await rotating._getHistory([id],new Date(from24),new Date(now),ne
 const rotatedParsed=rotating._parseHistorySamples(rotated,from24,now,rotating._metrics[0],true);
 assert.equal(rotatedParsed.outageContext?.value,800,'cache trimming replaces obsolete earlier 650 ppm hold with the last genuine 800 ppm');
 
-console.log('PASS COMPLETE7: older long outage retained without invented values; cached lookback, recovery, outdoor-only and target-only axes');
+console.log('PASS older long outage retained without invented values; cached lookback, recovery, outdoor-only and target-only axes');

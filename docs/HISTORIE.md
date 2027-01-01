@@ -20,8 +20,9 @@ metrics:
 colors:
   co2_in: "#3c90df"
   humidity_in: "#2eaa8b"
-perspective: room_air
 ```
+
+Der frühere YAML-Eintrag `perspective: room_air` wird weiter akzeptiert. Für neue Karten kannst du ihn weglassen. Der CSV-Export verwendet den Zeitraum der ausgewählten Karte. Bei mehreren nicht eindeutig unterscheidbaren Karten bleibt der Export gesperrt.
 
 Ersetze `sensor.dein_lueftungsassistent_raum` durch die **tatsächliche Haupt-Entity** deines Raums. Wähle unter `metrics` nur Größen, die für diesen Raum vorhanden beziehungsweise sinnvoll eingerichtet sind. Im visuellen Editor lassen sich Messgrößen, Zeitbereiche und Kurvenfarben auswählen.
 
@@ -36,7 +37,7 @@ Der Diagramm-Cursor zeigt Werte am gewählten Zeitpunkt. Er berechnet die damali
 
 ## Einen Zeitpunkt ansehen
 
-Beim Öffnen zeigt die Karte den neuesten verfügbaren Stand. Bewege die Maus über die Kurve oder tippe auf den Graphen. Du kannst den Auswahlbalken auch mit gedrückter Maustaste oder dem Finger verschieben. Die Einzelwerte folgen dem markierten Zeitpunkt. Erreicht die Auswahl den rechten Rand oder bleibt sie fünf Minuten unberührt, erscheint wieder der Live-Stand. Für den temporären Zeitraum stehen 6 Stunden, 24 Stunden, 7 Tage und 30 Tage zur Verfügung. Nach der Auswahl zeichnet die Karte den neuen Zeitraum, sobald die benötigten Daten vorliegen.
+Beim Öffnen zeigt die Karte den neuesten verfügbaren Stand. Bewege die Maus über die Kurve oder tippe auf den Graphen. Du kannst den Auswahlbalken auch mit gedrückter Maustaste oder dem Finger verschieben. Die Einzelwerte folgen dem markierten Zeitpunkt. Erreicht die Auswahl den rechten Rand oder bleibt sie fünf Minuten unberührt, erscheint wieder der Live-Stand. Für den temporären Zeitraum stehen 6 Stunden, 24 Stunden, 48 Stunden, 7 Tage und 30 Tage zur Verfügung. Nach der Auswahl zeichnet die Karte den neuen Zeitraum, sobald die benötigten Daten vorliegen.
 
 Der Pfeil **Einzelwerte** unter dem Graphen bestimmt, welche Ansicht beim nächsten Öffnen erscheint. Graph, Raumstatus-Verlauf, Kurvenauswahl, Achsen und Datenhinweise bleiben beim Einklappen sichtbar.
 
@@ -49,14 +50,36 @@ Die Karte speichert die manuelle Wahl im Browser unter einem eigenen Schlüssel 
 
 ## Erste Aktivierung und Berechtigungen
 
+Eine Vorschau im Karteneditor startet keine Aufzeichnung. Erst die gespeicherten Karten eines Raums bestimmen gemeinsam, welche Messreihen benötigt werden. Die Integration berücksichtigt bereits aufgezeichnete Originalwerte und die Ausschlüsse für deren Quellen im Recorder.
+
 Falls für eine gewünschte Messgröße noch keine eigene Historie existiert, kann die erstmalige Aktivierung einer Aufzeichnung **Administratorrechte** erfordern, da zusätzliche Entities angelegt werden. Bereits aktivierte Historien lassen sich auch von normalen berechtigten Benutzern ansehen.
 
 ## Aufbewahrung und Datenhygiene
 
-Der Lüftungsassistent hält den Recorder bewusst schlank. Hauptempfehlung, Innen-Absolutfeuchte, letzte bestätigte Lüftung und harte Gefahrenanzeige haben integrationsseitig eine begrenzte Aufbewahrung von höchstens **20 Tagen**. Einige zusätzliche, abgeleitete Status-Entities werden bei neuen Installationen standardmäßig deaktiviert oder ihr Recorder-Verlauf wird durch die tägliche Wartung entfernt.
+Für die Planung der Innen-Absolutfeuchte rechnet der Assistent mit 20 Tagen direktem Verlauf. Das ist keine Löschfrist. Für längere Zeiträume kann eine zusätzliche Historienhilfe erforderlich sein. Die Karte bevorzugt im jüngeren, direkt abgedeckten Abschnitt echte Originaldaten, auch wenn eine andere Karte einen längeren Zeitraum benötigt. Ein tatsächlicher Ausfall des Originals bleibt als Lücke sichtbar.
 
-Für die Historienkarte zusätzlich aktivierte Sensoraufzeichnungen und vorhandene Originalsensoren gelten deren tatsächliche Speicherwege sowie die jeweils wirksamen Home-Assistant-Recorder-Regeln und Langzeitstatistiken. Deshalb lässt sich **keine pauschale Aufbewahrungsdauer für jede Kurve** garantieren.
+Die verfügbare Dauer für die Hauptempfehlung, die Absolutfeuchte, die letzte bestätigte Lüftung und die Gefahrenanzeige hängt von der Aufzeichnung in Home Assistant ab. Eine Aufbewahrung oder Löschung nach genau 20 Tagen ist nicht garantiert. Die Integration lässt Daten stehen, deren Herkunft sie nicht zweifelsfrei belegen kann.
 
 Bei älteren Installationen können noch überholte Hilfssensoren aus einer früheren Aufzeichnungsvariante vorhanden sein. Entferne einen solchen alten Sensor erst, nachdem du geprüft hast, dass die neue Kurve funktioniert und keine eigenen Dashboards oder Automationen mehr darauf verweisen.
 
-[← Zur Übersicht](../README.md)
+## Wechsel der Außenquelle
+
+Für Ozon, NO₂, PM₂,₅ und PM₁₀ verbindet die Karte die verfügbaren Messungen deines Außensensors und der Modellquelle in zeitlicher Reihenfolge. Diagramm und CSV verwenden dieselbe Reihe. Nur passende Einheiten werden kombiniert. Bei einem Ausfall beider Quellen bleibt eine Lücke.
+
+## Fenster, Datum und Export
+
+- Wähle im Editor die Fensterphasen und stelle die Deckkraft ein. Überlappende Öffnungen ergeben eine zusammenhängende Fläche. Ohne verwertbaren Verlauf ist der Zustand unbekannt. Eine fehlende Markierung allein belegt kein geschlossenes Fenster.
+- Wähle einen Kalendertag in der Karte. Die Ansicht folgt der eingestellten Zeitzone und endet heute spätestens zum aktuellen Zeitpunkt. Die Rückkehr zur Liveansicht stellt die vorherige Dauer wieder her.
+- Für den CSV-Export öffnest du die Einstellungen der Historienkarte und wartest, bis die Daten vorliegen. Die Datei enthält ausschließlich ausgewählte Reihen aus dem geladenen Zeitraum. Der Dateiname verwendet den lokalen Kalendertag. Während einer Änderung muss die zugehörige Karte ihre neue Konfiguration bereits übernommen haben. Sind mehrere Karten identisch konfiguriert und ist die laufende Karte nicht eindeutig zu erkennen, bleibt der Export gesperrt. Ein am Abfragebeginn übernommener vorheriger Zustand erzeugt keine neue Messzeile. Gleiche Messwerte mit eigenen aufgezeichneten Zeitpunkten bleiben erhalten. UTC-Zeitstempel, Messgröße mit eindeutigem Schlüssel, Wert und Einheit sind durch Semikola getrennt. Lücken bleiben leer. Der Export erzeugt keine neue Aufzeichnung.
+
+## Letzte Karte entfernt
+
+Die Integration prüft konfigurierte Dashboards beim Start und bei Änderungen. Auch verschachtelte, versteckte und bedingt eingeblendete Karten zählen. Das Schließen der App, ein ausgeschaltetes Display oder ein unbesuchtes Dashboard starten keine Frist. Die Aufzeichnung bleibt unabhängig davon aktiv.
+
+Wenn du eine Messreihe auf allen Karten des Raums abwählst, pausiert ihre zusätzliche Aufzeichnung. Solange noch eine gespeicherte Historienkarte für diesen Raum vorhanden ist, bleibt der bisherige Verlauf vor der automatischen Bereinigung durch den Assistenten geschützt.
+
+Die Frist von 24 Stunden beginnt, sobald die Integration belegen kann, dass keine Historienkarte des Raums und keine andere gespeicherte Karte den betreffenden Helfer mehr verwendet. Eine erneute Verwendung setzt die Frist zurück. Die Frist übersteht einen Neustart. Die Integration prüft vor dem Löschauftrag erneut, ob der Helfer ungenutzt ist und die gespeicherten Zustände zu ihm gehören. Bei unklarer Zuordnung, etwa nach einer Wiederverwendung einer Entitäts-ID, bleiben die Daten erhalten. Die Bereinigung garantiert keine Entfernung von Statistiken. Originalsensoren und die allgemeinen Aufbewahrungsregeln von Home Assistant bleiben unberührt.
+
+Wenn sich eine Aufzeichnung keiner eigenen Historienhilfe sicher zuordnen lässt, bleibt die gesamte Reihe bis zur regulären Bereinigung durch Home Assistant erhalten. Das betrifft zum Beispiel leere Zeilen ohne nachvollziehbaren Bezug zum vorherigen Zustand.
+
+Ein Dashboard, das sich nicht vollständig lesen lässt oder dynamisch zusammengesetzt wird, kann die Bereinigung verhindern. Prüfe bei Änderungen an YAML-Dateien die neu geladene Dashboard-Konfiguration. Der nächste Start prüft den Bestand erneut. Eigene Automationen außerhalb von Home Assistant sind für die Integration nicht einsehbar. Wenn du eine interne Hilfe dafür dauerhaft selbst verwendest, mache die Entität in der Entitätsverwaltung sichtbar.

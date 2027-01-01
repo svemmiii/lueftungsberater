@@ -115,6 +115,7 @@ async def test_removed_entity_ids_are_purged_from_recorder_index(hass, monkeypat
 
         async def async_load(self):
             return {
+                "owners": {"sensor.deleted_room_advisor": ["entry_a","test-row","deleted_room_advisor"]},
                 "entity_ids": [
                     "sensor.current_advisor",
                     "sensor.deleted_room_advisor",
@@ -239,6 +240,7 @@ async def test_failed_removed_entity_purge_is_kept_for_retry(hass, monkeypatch):
 
         async def async_load(self):
             return {
+                "owners": {"sensor.deleted_room_advisor": ["entry_a","test-row","deleted_room_advisor"]},
                 "entity_ids": [
                     "sensor.current_advisor",
                     "sensor.deleted_room_advisor",
@@ -256,6 +258,7 @@ async def test_failed_removed_entity_purge_is_kept_for_retry(hass, monkeypatch):
     )
 
     assert store.saved == {
+        "owners": {"sensor.deleted_room_advisor": ["entry_a","test-row","deleted_room_advisor"]},
         "entity_ids": [
             "sensor.current_advisor",
             "sensor.deleted_room_advisor",
@@ -272,7 +275,8 @@ async def test_removed_config_entry_keeps_recorder_index_and_schedules_independe
             self.removed = False
 
         async def async_load(self):
-            return {"entity_ids": ["sensor.removed_room_advisor"]}
+            return {"entity_ids": ["sensor.removed_room_advisor"],
+                    "owners": {"sensor.removed_room_advisor": ["removed_entry","removed-row","uid"]}}
 
         async def async_remove(self):
             self.removed = True
@@ -311,7 +315,8 @@ async def test_removed_config_entry_recorder_retry_removes_index_after_success(h
 
     class FakeStore:
         async def async_load(self):
-            return {"entity_ids": ["sensor.removed_room_advisor"]}
+            return {"entity_ids": ["sensor.removed_room_advisor"],
+                    "owners": {"sensor.removed_room_advisor": ["removed_entry","removed-row","uid"]}}
 
         async def async_remove(self):
             removed.append(True)
@@ -351,7 +356,8 @@ async def test_persistent_orphan_recorder_index_is_retried_after_later_startup(h
 
     class FakeStore:
         async def async_load(self):
-            return {"entity_ids": ["sensor.removed_room_advisor"]}
+            return {"entity_ids": ["sensor.removed_room_advisor"],
+                    "owners": {"sensor.removed_room_advisor": ["removed_entry","removed-row","uid"]}}
 
         async def async_remove(self):
             removed.append(True)

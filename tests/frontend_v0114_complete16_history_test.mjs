@@ -40,7 +40,7 @@ c._hass={language:'de',states:{'sensor.r1':{attributes:{room_name:'Room1'}},'sen
 }};
 c._getHistory=async ids=>ids.map(id=>[{entity_id:id,state:'not-a-number',last_updated:new Date().toISOString()}]);
 await c._refresh();c._config.entity='sensor.r2';await c._refresh();c._config.entity='sensor.r1';await c._refresh();
-assert.deepEqual(activations,['sensor.r1','sensor.r2']);
+assert.deepEqual(activations,[], 'Switching preview rooms never writes history settings');
 // v0.11.5: direct touch pointer capture, natural vertical page scroll, no scrubber.
 assert.match(source,/touch-action:pan-y;user-select:none;cursor:crosshair/);
 assert.match(source,/setPointerCapture/);
@@ -74,7 +74,7 @@ await failedCard._refresh();
 assert.equal(failedCardWrites,0,'exhausted retries must not spam history_enable');
 assert.match(failedCard._notice,/fehlgeschlagen/,'card must display the exhausted retry status');
 
-// COMPLETE(34): terminal repair errors must be actionable by an admin, never
+// terminal repair errors must be actionable by an admin, never
 // automatically retried, and a read-only damaged Store must block writes.
 assert.match(failedCard.shadowRoot.innerHTML,/data-history-retry/);
 await failedCard._retryHistoryRecording();

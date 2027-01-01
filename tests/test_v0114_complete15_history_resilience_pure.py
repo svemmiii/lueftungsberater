@@ -1,4 +1,4 @@
-"""COMPLETE(15): recorder data correctness, retries, and read-only history lookup."""
+"""recorder data correctness, retries, and read-only history lookup."""
 from __future__ import annotations
 import asyncio
 import time
@@ -111,7 +111,7 @@ def test_read_only_room_lookup_uses_registry_without_admin_permission():
     assert result==[{'room':'r','room_name':'Room','enabled':['surface_humidity','decision'],
                      'helpers':{'surface_humidity':'sensor.history_surface_humidity'}, 'disabled':[],
                      'recorder_excluded':[], 'failed':[], 'failure_reason':None, 'history_store_readonly':False}]
-    # COMPLETE(3): inject the effective Recorder filter directly into the
+    # inject the effective Recorder filter directly into the
     # extracted callback namespace, never importing the real HA Recorder.
     # Simulate an actual excluded helper and then a normally allowed helper.
     scope['get_instance'] = lambda _hass: NS(
@@ -275,7 +275,7 @@ def test_history_helper_records_coordinator_value_not_old_advisor_sensor():
                 and n.name == 'native_unit_of_measurement')
     for node in (native, unit):
         node.decorator_list = []
-    ns = {'current_value': support()['current_value'],
+    ns = {'_record_mirror': lambda *_: True, 'current_value': support()['current_value'],
           'current_unit': support()['current_unit'],
           'HISTORY_METRICS': support()['HISTORY_METRICS']}
     exec(compile(ast.fix_missing_locations(ast.Module(body=[native,unit], type_ignores=[])),
@@ -283,7 +283,7 @@ def test_history_helper_records_coordinator_value_not_old_advisor_sensor():
     snapshot = NS(values={'co2_ppm': 700, 'temperature_inside': 20}, result=None)
     old_advisor = {'source_co2': 'sensor.old_co2'}
     fake_hass = NS(states=NS(get=lambda id: NS(state='1800') if id=='sensor.old_co2' else None))
-    helper = NS(metric='co2_in', snapshot=snapshot, hass=fake_hass,
+    helper = NS(metric='co2_in', snapshot=snapshot, hass=fake_hass, entry=NS(), subentry=NS(),
                 advisor_attrs=old_advisor)
     assert ns['native_value'](helper) == 700
     assert ns['native_unit_of_measurement'](helper) == 'ppm'
@@ -477,7 +477,7 @@ def test_provider_real_local_gas_payload_reaches_history_with_source_and_unit():
               'outdoor_voc':'sensor.local_voc'}
     entry=NS(data={'manual_outdoor':settings})
     raw=_extract('air_sensors.py',
-                 {'AirReading','_normalized_unit','_device_class','pollutant_reading'},
+                 {'AirReading','_normalized_unit','_device_class','compatible_gas','pollutant_reading'},
                  {'dataclass':dataclass,'PHYSICAL_MASS_UNITS':{'µg/m3','ug/m3','mg/m3'},
                   'PHYSICAL_PART_UNITS':{'ppm','ppb'},'RAW_DEVICE_CLASSES':
                   {'volatile_organic_compounds','volatile_organic_compounds_parts','nitrogen_dioxide','ozone'},
@@ -561,7 +561,8 @@ async def test_complete34_history_admin_retry_and_readonly_store_protocol():
     async def enable(*args):
         invoked.append(('enable', args[-1]))
         return ['decision']
-    data = {'lueftungsberater': {'history_retry_adders': {'one': lambda: invoked.append(('retry',))}}}
+    data = {'lueftungsberater': {'history_retry_adders': {'one': lambda: invoked.append(('retry',))},
+                              'history_plan': {'one': {'r': ({'decision'}, 24)}}}}
     scope = {
         'DOMAIN': 'lueftungsberater', '_resolve_history_room': lambda h, entity: (entry, room),
         '_history_room_attributes': lambda *a: {}, 'HISTORY_METRICS': {},

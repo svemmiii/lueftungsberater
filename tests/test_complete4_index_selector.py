@@ -1,4 +1,4 @@
-"""Standalone UI selector regression coverage for COMPLETE(4)."""
+"""Standalone UI selector regression coverage."""
 from __future__ import annotations
 import ast
 import math

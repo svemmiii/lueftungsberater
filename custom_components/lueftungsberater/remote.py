@@ -427,6 +427,13 @@ class LueftungsberaterRemoteCoordinator(DataUpdateCoordinator[RemoteData]):
         self._last_success_monotonic: float | None = None
         self._reported_unavailable = False
 
+    @property
+    def snapshot_age(self) -> float | None:
+        """Seconds since the last successful peer response, independent of local reads."""
+        if self._last_success_monotonic is None:
+            return None
+        return max(0.0, time.monotonic() - self._last_success_monotonic)
+
     async def _async_update_data(self) -> RemoteData:
         try:
             payload = await async_fetch_remote_snapshot(self.hass, dict(self.entry.data))

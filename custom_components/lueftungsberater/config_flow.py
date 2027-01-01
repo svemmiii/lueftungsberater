@@ -175,6 +175,19 @@ def _entity(
     return EntitySelector(EntitySelectorConfig(**config))
 
 
+def _wrong_gas(hass, data):
+    from .air_sensors import compatible_gas
+
+    for key, kind in ((CONF_CO2, "co2"), (CONF_OUTDOOR_CO2, "co2"),
+                      (CONF_INDOOR_PM25, "pm25"), (CONF_INDOOR_PM10, "pm10"),
+                      (CONF_OUTDOOR_PM25, "pm25"), (CONF_OUTDOOR_PM10, "pm10"),
+                      (CONF_INDOOR_FORMALDEHYDE, "formaldehyde"), (CONF_INDOOR_NO2, "no2"), (CONF_INDOOR_VOC, "voc"),
+                      (CONF_OUTDOOR_NO2, "no2"), (CONF_OUTDOOR_VOC, "voc"), (CONF_OUTDOOR_O3, "o3")):
+        if data.get(key) and not compatible_gas(hass.states.get(data[key]), kind):
+            return True
+    return False
+
+
 def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None, saved: str | None = None) -> EntitySelector:
     """Prefer pollutant-specific classes without rejecting compatible legacy units.
 
@@ -203,7 +216,7 @@ def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None, saved: st
     # unit_of_measurement. The built-in selector cannot filter by entity name.
     # Build a narrow allowlist from the *currently registered* sensors instead:
     # official classes/units as before, plus recognisable unitless indices.
-    # Keep the existing simple selectors for other pollutants unchanged.
+    # An explicit gas or particulate class always overrides a shared unit.
     if hass is not None and kind in {"voc", "no2"}:
         pattern = (r"(?:^|[^a-z0-9])(?:t?voc|volatile.organic.compounds)(?:$|[^a-z0-9])"
                    if kind == "voc" else
@@ -232,6 +245,8 @@ def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None, saved: st
                 (str(state.state).lower() in {"unavailable", "unknown"}
                      or _is_numeric_sensor_state(state.state))
             )
+            if device_class and device_class not in device_classes[kind]:
+                continue
             name_matches = bool(re.search(pattern, name))
             # Concentration units such as ppb and µg/m³ are shared by many
             # pollutants. Without a matching device class or identifiable
@@ -246,6 +261,24 @@ def _air_sensor_selector(kind: str, hass: HomeAssistant | None = None, saved: st
             # Explicit entity allowlists avoid making *all* unclassified HA
             # sensors available merely to support an index sensor.
             return EntitySelector(EntitySelectorConfig(include_entities=matches))
+        return EntitySelector(EntitySelectorConfig(filter=[
+            {"domain": "sensor", "device_class": device_classes[kind]}
+        ]))
+
+    if hass is not None:
+        from .air_sensors import compatible_gas
+        compatible = [s.entity_id for s in hass.states.async_all("sensor")
+                      if compatible_gas(s, kind) and (
+                          s.attributes.get("device_class") in device_classes[kind]
+                          or s.attributes.get("unit_of_measurement") in units[kind])]
+        if (saved and saved not in compatible and er.async_get(hass).async_get(saved)
+                and compatible_gas(hass.states.get(saved), kind)):
+            compatible.append(saved)
+        if compatible:
+            return EntitySelector(EntitySelectorConfig(include_entities=compatible))
+        return EntitySelector(EntitySelectorConfig(
+            filter=[{"domain": "sensor", "device_class": device_classes[kind]}],
+        ))
 
     return EntitySelector(EntitySelectorConfig(filter=[
         {"domain": "sensor", "device_class": device_classes[kind]},
@@ -326,12 +359,22 @@ def _warning_source_options(hass: HomeAssistant, saved: str | None = None) -> li
     return options
 
 
-def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_options=None, saved_outdoor=None) -> vol.Schema:
+def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_options=None, saved_outdoor=None, test_available=False) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(SECTION_GENERAL): section(
                 vol.Schema(
                     {
+                        vol.Optional(
+                            CONF_DISPLAY_MODE, default=DEFAULT_DISPLAY_MODE
+                        ): SelectSelector(
+                            SelectSelectorConfig(
+                                options=[DISPLAY_MODE_ROOM_AIR, DISPLAY_MODE_VENTILATION],
+                                mode=SelectSelectorMode.DROPDOWN,
+                                translation_key="display_mode",
+                            )
+                        ),
+                        vol.Optional(CONF_LOCATION_TRACKER): _entity(["device_tracker", "zone"]),
                         vol.Optional(
                             CONF_WEATHER_SOURCE_MODE, default=DEFAULT_WEATHER_SOURCE_MODE
                         ): SelectSelector(
@@ -364,16 +407,6 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_o
                                 )
                             )
                         }),
-                        vol.Optional(CONF_LOCATION_TRACKER): _entity(["device_tracker", "zone"]),
-                        vol.Optional(
-                            CONF_DISPLAY_MODE, default=DEFAULT_DISPLAY_MODE
-                        ): SelectSelector(
-                            SelectSelectorConfig(
-                                options=[DISPLAY_MODE_ROOM_AIR, DISPLAY_MODE_VENTILATION],
-                                mode=SelectSelectorMode.DROPDOWN,
-                                translation_key="display_mode",
-                            )
-                        ),
                     }
                 ),
                 SectionConfig(collapsed=False),
@@ -403,11 +436,11 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_o
                                 ]
                             )
                         ),
-                        vol.Optional(CONF_OUTDOOR_PM25): _air_sensor_selector("pm25"),
-                        vol.Optional(CONF_OUTDOOR_PM10): _air_sensor_selector("pm10"),
+                        vol.Optional(CONF_OUTDOOR_PM25): _air_sensor_selector("pm25", hass),
+                        vol.Optional(CONF_OUTDOOR_PM10): _air_sensor_selector("pm10", hass),
                         vol.Optional(CONF_OUTDOOR_VOC): _air_sensor_selector("voc", hass, (saved_outdoor or {}).get(CONF_OUTDOOR_VOC)),
                         vol.Optional(CONF_OUTDOOR_NO2): _air_sensor_selector("no2", hass, (saved_outdoor or {}).get(CONF_OUTDOOR_NO2)),
-                        vol.Optional(CONF_OUTDOOR_O3): _air_sensor_selector("o3"),
+                        vol.Optional(CONF_OUTDOOR_O3): _air_sensor_selector("o3", hass),
                     }
                 ),
                 SectionConfig(collapsed=True),
@@ -426,6 +459,7 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_o
                                 translation_key="notify_triggers",
                             )
                         ),
+                        **({vol.Optional("prepare_test"): BooleanSelector()} if test_available else {}),
                     }
                 ),
                 SectionConfig(collapsed=True),
@@ -441,13 +475,13 @@ def _global_schema(hass: HomeAssistant, *, compact_auto: bool = False, warning_o
     )
 
 
-def _local_schema(hass: HomeAssistant, *, compact_auto: bool = False, language: str | None = None, warning_options=None, saved_outdoor=None) -> vol.Schema:
+def _local_schema(hass: HomeAssistant, *, compact_auto: bool = False, language: str | None = None, warning_options=None, saved_outdoor=None, test_available=False) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_INSTANCE_NAME, default=message(language, "ui_assistant_name")): TextSelector(
                 TextSelectorConfig()
             ),
-            **dict(_global_schema(hass, compact_auto=compact_auto, warning_options=warning_options, saved_outdoor=saved_outdoor).schema),
+            **dict(_global_schema(hass, compact_auto=compact_auto, warning_options=warning_options, saved_outdoor=saved_outdoor, test_available=test_available).schema),
         }
     )
 
@@ -655,6 +689,45 @@ def _room_schema(hass: HomeAssistant, saved=None) -> vol.Schema:
                 ),
                 SectionConfig(collapsed=False),
             ),
+            vol.Optional(SECTION_ROOM_OPENINGS): section(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_WINDOWS): EntitySelector(
+                            EntitySelectorConfig(multiple=True, filter=[
+                                {"domain": "binary_sensor", "device_class": [
+                                    BinarySensorDeviceClass.WINDOW,
+                                    BinarySensorDeviceClass.DOOR,
+                                    BinarySensorDeviceClass.OPENING,
+                                    BinarySensorDeviceClass.GARAGE_DOOR,
+                                ]},
+                                # Motorised skylights need not have a window class.
+                                # Only an explicit user selection enables a cover.
+                                {"domain": "cover"},
+                            ])
+                        ),
+                        vol.Optional(CONF_PASSIVE_VENTILATION, default=False): BooleanSelector(),
+                    }
+                ),
+                SectionConfig(collapsed=True),
+            ),
+            vol.Optional(SECTION_ROOM_SENSORS): section(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_CO2): _entity(
+                            "sensor", device_class=SensorDeviceClass.CO2
+                        ),
+                        vol.Optional(CONF_SURFACE_TEMP): _entity(
+                            "sensor", device_class=SensorDeviceClass.TEMPERATURE
+                        ),
+                        vol.Optional(CONF_INDOOR_PM25): _air_sensor_selector("pm25", hass),
+                        vol.Optional(CONF_INDOOR_PM10): _air_sensor_selector("pm10", hass),
+                        vol.Optional(CONF_INDOOR_VOC): _air_sensor_selector("voc", hass, (saved or {}).get(CONF_INDOOR_VOC)),
+                        vol.Optional(CONF_INDOOR_NO2): _air_sensor_selector("no2", hass, (saved or {}).get(CONF_INDOOR_NO2)),
+                        vol.Optional(CONF_INDOOR_FORMALDEHYDE): _air_sensor_selector("formaldehyde", hass),
+                    }
+                ),
+                SectionConfig(collapsed=True),
+            ),
             vol.Required(SECTION_ROOM_NIGHT): section(
                 vol.Schema(
                     {
@@ -667,24 +740,6 @@ def _room_schema(hass: HomeAssistant, saved=None) -> vol.Schema:
                     }
                 ),
                 SectionConfig(collapsed=False),
-            ),
-            vol.Optional(SECTION_ROOM_SENSORS): section(
-                vol.Schema(
-                    {
-                        vol.Optional(CONF_CO2): _entity(
-                            "sensor", device_class=SensorDeviceClass.CO2
-                        ),
-                        vol.Optional(CONF_SURFACE_TEMP): _entity(
-                            "sensor", device_class=SensorDeviceClass.TEMPERATURE
-                        ),
-                        vol.Optional(CONF_INDOOR_PM25): _air_sensor_selector("pm25"),
-                        vol.Optional(CONF_INDOOR_PM10): _air_sensor_selector("pm10"),
-                        vol.Optional(CONF_INDOOR_VOC): _air_sensor_selector("voc", hass, (saved or {}).get(CONF_INDOOR_VOC)),
-                        vol.Optional(CONF_INDOOR_NO2): _air_sensor_selector("no2", hass, (saved or {}).get(CONF_INDOOR_NO2)),
-                        vol.Optional(CONF_INDOOR_FORMALDEHYDE): _air_sensor_selector("formaldehyde"),
-                    }
-                ),
-                SectionConfig(collapsed=True),
             ),
             vol.Optional(SECTION_ROOM_NOTIFICATIONS): section(
                 vol.Schema(
@@ -708,27 +763,6 @@ def _room_schema(hass: HomeAssistant, saved=None) -> vol.Schema:
                 vol.Schema(
                     {
                         vol.Optional(CONF_REMOTE_ROOM_SHARE, default=False): BooleanSelector(),
-                    }
-                ),
-                SectionConfig(collapsed=True),
-            ),
-            vol.Optional(SECTION_ROOM_OPENINGS): section(
-                vol.Schema(
-                    {
-                        vol.Optional(CONF_PASSIVE_VENTILATION, default=False): BooleanSelector(),
-                        vol.Optional(CONF_WINDOWS): EntitySelector(
-                            EntitySelectorConfig(multiple=True, filter=[
-                                {"domain": "binary_sensor", "device_class": [
-                                    BinarySensorDeviceClass.WINDOW,
-                                    BinarySensorDeviceClass.DOOR,
-                                    BinarySensorDeviceClass.OPENING,
-                                    BinarySensorDeviceClass.GARAGE_DOOR,
-                                ]},
-                                # Motorised skylights need not have a window class.
-                                # Only an explicit user selection enables a cover.
-                                {"domain": "cover"},
-                            ])
-                        ),
                     }
                 ),
                 SectionConfig(collapsed=True),
@@ -1032,6 +1066,8 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             data = _normalize_local_input(user_input)
             errors = _validate_warning_choice(data, options)
+            if _wrong_gas(self.hass, data.get(CONF_MANUAL_OUTDOOR, {})):
+                errors["base"] = "wrong_gas"
             if SECTION_GENERAL in user_input and CONF_WARNING_SOURCE in data:
                 user_input = {**user_input, SECTION_GENERAL: {**user_input[SECTION_GENERAL], CONF_WARNING_SOURCE: data[CONF_WARNING_SOURCE]}}
             if not errors:
@@ -1259,6 +1295,38 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return await self._async_reconfigure_remote(entry, user_input)
         return await self._async_reconfigure_local(entry, user_input)
 
+    async def async_step_notification_test(self, user_input=None):
+        """Show the saved destination before the single explicit send action."""
+        return self.async_show_menu(
+            step_id="notification_test",
+            menu_options=["send_notification_test", "back_to_notifications"],
+            description_placeholders={"target": self._test_target},
+        )
+
+    async def async_step_test_accepted(self, user_input=None):
+        return self.async_show_menu(step_id="test_accepted", menu_options=["back_to_notifications"])
+
+    async def async_step_test_failed(self, user_input=None):
+        return self.async_show_menu(step_id="test_failed", menu_options=["back_to_notifications"])
+
+    async def async_step_send_notification_test(self, user_input=None):
+        """One explicit action per confirmation, bound to the saved target."""
+        from .notifications import async_send_test
+
+        entry = self._get_reconfigure_entry()
+        target = getattr(self, "_test_target", None)
+        self._test_target = None
+        ok = bool(target and entry_kind(entry) == ENTRY_KIND_LOCAL
+                  and entry.data.get(CONF_NOTIFY_TARGET) == target
+                  and await async_send_test(self.hass, entry))
+        if ok:
+            return await self.async_step_test_accepted()
+        return await self.async_step_test_failed()
+
+    async def async_step_back_to_notifications(self, user_input=None):
+        self._test_target = None
+        return await self.async_step_reconfigure()
+
     async def _async_reconfigure_local(
         self,
         entry: ConfigEntry,
@@ -1270,6 +1338,15 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         suggestions = dict(defaults)
         if user_input is not None:
             suggestions.update(user_input)
+            notifications = dict(suggestions.get(SECTION_NOTIFICATIONS) or {})
+            if notifications.pop("prepare_test", False) and entry.data.get(CONF_NOTIFY_TARGET):
+                suggestions[SECTION_NOTIFICATIONS] = notifications
+                self._test_draft = suggestions
+                self._test_target = entry.data[CONF_NOTIFY_TARGET]
+                return await self.async_step_notification_test()
+        elif getattr(self, "_test_draft", None):
+            suggestions.update(self._test_draft)
+            self._test_draft = None
         # Start from the submitted sections. An omitted collapsed section
         # retains its stored values; an explicitly empty section clears them.
         data = _normalize_local_input(suggestions)
@@ -1277,6 +1354,8 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data.update(_normalize_local_input(user_input))
         data.setdefault(CONF_SHOW_GENERAL_WARNINGS, bool(entry.data.get(CONF_SHOW_GENERAL_WARNINGS, False)))
         errors = _validate_warning_choice(data, options, previous)
+        if _wrong_gas(self.hass, data.get(CONF_MANUAL_OUTDOOR, {})):
+            errors["base"] = "wrong_gas"
         suggestions[SECTION_GENERAL] = {
             **suggestions[SECTION_GENERAL],
             CONF_WARNING_SOURCE: data.get(CONF_WARNING_SOURCE, WARNING_SOURCE_NONE),
@@ -1296,6 +1375,20 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data[CONF_MANUAL_OUTDOOR] = {**extra, **data.get(CONF_MANUAL_OUTDOOR, {})}
             stored.update(data)
             stored[CONF_ENTRY_KIND] = ENTRY_KIND_LOCAL
+            from homeassistant.util import dt as dt_util
+            from .history_support import history_cutoffs, outdoor_assignments
+
+            cutoffs = history_cutoffs(
+                outdoor_assignments(entry.data), outdoor_assignments(stored),
+                entry.data.get("history_from", {}), dt_util.utcnow(),
+            )
+            if cutoffs:
+                stored["history_from"] = cutoffs
+                assignments = outdoor_assignments(stored)
+                stored["history_sources"] = {key: assignments[key] for key in cutoffs if assignments.get(key)}
+            else:
+                stored.pop("history_from", None)
+                stored.pop("history_sources", None)
             self.hass.config_entries.async_update_entry(entry, title=title, data=stored)
             return self.async_abort(reason="reconfigure_successful")
 
@@ -1303,6 +1396,7 @@ class LueftungsberaterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
                 _local_schema(self.hass, language=await self._async_form_language(),
+                              test_available=bool(entry.data.get(CONF_NOTIFY_TARGET)),
                               warning_options=options, saved_outdoor=defaults.get(SECTION_OUTDOOR)),
                 suggestions,
             ),
@@ -1473,10 +1567,17 @@ class RoomSubentryFlow(ConfigSubentryFlow):
             name, error = _resolved_room_title(self.hass, flat_input)
             if error is None:
                 error = _room_name_error(entry, name)
+            if error is None and SECTION_ROOM_CLIMATE in user_input and (
+                not flat_input.get(CONF_INDOOR_TEMP) or not flat_input.get(CONF_INDOOR_HUMIDITY)
+            ):
+                error = "missing_measurements"
+            if error is None and _wrong_gas(self.hass, flat_input):
+                error = "wrong_gas"
             if error:
                 errors["base"] = error
             else:
                 data = _normalize_room_input(self.hass, user_input)
+                data.setdefault(CONF_REMOTE_ROOM_SHARE, False)
                 # Room names are user-editable labels, not stable identifiers.
                 # If no custom label was entered, the selected HA area name is
                 # used as the title while the area_id remains the real linkage.
@@ -1498,10 +1599,30 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                 error = _room_name_error(
                     entry, name, exclude_subentry_id=subentry.subentry_id
                 )
+            if error is None and SECTION_ROOM_CLIMATE in user_input and (
+                not flat_input.get(CONF_INDOOR_TEMP) or not flat_input.get(CONF_INDOOR_HUMIDITY)
+            ):
+                error = "missing_measurements"
+            if error is None and _wrong_gas(self.hass, flat_input):
+                error = "wrong_gas"
             if error:
                 errors["base"] = error
             else:
                 data = _normalize_room_input(self.hass, user_input)
+                if SECTION_ROOM_CLIMATE in user_input:
+                    for section_key, keys in (
+                        (SECTION_ROOM_SENSORS, (CONF_CO2, CONF_SURFACE_TEMP, CONF_INDOOR_PM25,
+                         CONF_INDOOR_PM10, CONF_INDOOR_VOC, CONF_INDOOR_NO2, CONF_INDOOR_FORMALDEHYDE)),
+                        (SECTION_ROOM_OPENINGS, (CONF_WINDOWS, CONF_PASSIVE_VENTILATION)),
+                        (SECTION_ROOM_NOTIFICATIONS, (CONF_ROOM_NOTIFY_TRIGGERS,)),
+                        (SECTION_ROOM_REMOTE, (CONF_REMOTE_ROOM_SHARE,)),
+                    ):
+                        if section_key not in user_input:
+                            data.update({k: subentry.data[k] for k in keys if k in subentry.data})
+                data.setdefault(
+                    CONF_REMOTE_ROOM_SHARE,
+                    subentry.data.get(CONF_REMOTE_ROOM_SHARE, True) is True,
+                )
                 # Clearing a valid managed area is explicit. If the previously
                 # managed HA area was deleted, however, the selector cannot show
                 # that stale id. In that case remove the stale integration link
@@ -1515,6 +1636,18 @@ class RoomSubentryFlow(ConfigSubentryFlow):
                         data.pop(CONF_AREA_ID, None)
                     else:
                         data[CONF_AREA_ID] = None
+                from homeassistant.util import dt as dt_util
+                from .history_bindings import indoor_assignments
+                from .history_support import history_cutoffs
+
+                assignments = indoor_assignments(data)
+                starts = history_cutoffs(
+                    indoor_assignments(subentry.data), assignments,
+                    subentry.data.get("history_from", {}), dt_util.utcnow(),
+                )
+                if starts:
+                    data["history_from"] = starts
+                    data["history_sources"] = {key: assignments[key] for key in starts if assignments.get(key)}
                 return self.async_update_and_abort(
                     entry, subentry, title=name, data=data, unique_id=None
                 )

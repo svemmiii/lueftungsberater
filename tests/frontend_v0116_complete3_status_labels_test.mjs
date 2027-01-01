@@ -62,4 +62,4 @@ assert.equal(card._axisTickLabels([{v:100,p:.72},{v:100,p:.38}]).length,1,'equal
 // Backend-provided localized strings remain authoritative when available.
 card._recommendationLabels={room_good:'Serverübersetzung'};
 assert.ok(card._cursorDetail(card._metrics,end,()=>'?').includes('Serverübersetzung'));
-console.log('PASS COMPLETE(3): room-status lane, timeline alignment, tick precision, fallback languages and unique values');
+console.log('PASS room-status lane, timeline alignment, tick precision, fallback languages and unique values');

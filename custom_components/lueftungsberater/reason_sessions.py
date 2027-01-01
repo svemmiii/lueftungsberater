@@ -1,17 +1,4 @@
-"""Reason-specific session memory for calm, human-facing ventilation advice.
-
-The pure engine deliberately evaluates current physics.  This module adds the
-small amount of history that current values cannot express on their own:
-
-* whether a humidity airing attempt is still making measurable progress,
-* whether the same already-treated humidity situation is merely hovering near
-  its previous level,
-* whether outdoor drying potential has become materially better,
-* and whether a short humidity peak is in a normal recovery phase.
-
-The state is intentionally per reason.  It must never suppress CO2, measured
-indoor-air pollutants, mould/surface risk or a hard safety instruction.
-"""
+"""Track humidity peaks and airing progress independently of other safety and air signals."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -179,21 +166,7 @@ class HumiditySessionState:
         self.peak_recovery = False
 
     def _compact_peak_samples(self) -> None:
-        """Reduce a busy history with a bounded RH error and linear work.
-
-        The peak detector needs the sliding *minimum* RH, not the complete
-        chronology. Retaining only time-bucket extrema can lose a still-valid
-        successor when an older low expires. Instead, retain the most recent
-        sample in each narrow RH interval: an evicted sample always has a
-        later (hence longer-lived) representative less than 0.625 percentage
-        points away for physically valid 0..100 % RH readings. Keep the
-        absolute minimum and maximum exactly until their own timestamps
-        expire. Sparse histories are never touched.
-
-        This is a deliberate <0.625-point worst-case baseline approximation,
-        not an impossible promise of lossless arbitrary high-rate histories.
-        It only takes one forward pass, with no per-bucket sorts or ranking.
-        """
+        """Compress RH history in one pass, preserving peaks and the allowed error."""
         samples = self.samples
         if len(samples) <= HUMIDITY_PEAK_MAX_SAMPLES:
             return
@@ -478,13 +451,7 @@ class HumiditySessionState:
                         self.progress_anchor_ah = float(self.best_ah)
                         self.best_ah = float(indoor_ah)
 
-        # A short peak can also recover without an explicit window session
-        # (for example after showering ends or an extractor fan does the work).
-        # Once the value has clearly fallen from the peak, treat that recovered
-        # level as a quiet reference as well. Otherwise ``peak_recovery`` could
-        # remain true indefinitely and suppress a later gradual +3 %-point
-        # deterioration forever. The ordinary re-arm logic below then owns the
-        # same stable-worsening rule as after a completed airing session.
+        # After passive peak recovery, reset the baseline so a later rise can re-arm normally.
         if (
             self.peak_active
             and self.peak_recovery

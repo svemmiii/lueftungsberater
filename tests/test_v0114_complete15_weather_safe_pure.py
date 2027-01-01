@@ -1,4 +1,4 @@
-"""COMPLETE(15): real safe readings must precede persisted-weather release."""
+"""real safe readings must precede persisted-weather release."""
 from types import SimpleNamespace as NS
 from datetime import timedelta
 from test_v0114_complete12_weather_records_pure import _parts,_setup,A

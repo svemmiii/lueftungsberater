@@ -47,3 +47,26 @@ def simple_ring(points: list[tuple[float, float]]) -> bool:
             if _side(a, b, c) * _side(a, b, d) <= 0 and _side(c, d, a) * _side(c, d, b) <= 0:
                 return False
     return True
+
+
+def rings_intersect(first, second):
+    """Report crossings and touches using the exact coordinates of both rings."""
+    ratios = [(x.as_integer_ratio(), y.as_integer_ratio()) for x, y in first + second]
+    scale = max(max(x[1], y[1]) for x, y in ratios)
+    grid = [(x * (scale // dx), y * (scale // dy)) for (x, dx), (y, dy) in ratios]
+    boxes = []
+    for group, ring in enumerate((grid[:len(first)], grid[len(first):])):
+        for a, b in pairwise(ring):
+            boxes.append((min(a[0], b[0]), max(a[0], b[0]),
+                          min(a[1], b[1]), max(a[1], b[1]), group, a, b))
+    boxes.sort()
+    for i, (_, right, bottom, top, group, a, b) in enumerate(boxes):
+        for j in range(i+1, len(boxes)):
+            left, _, low, high, other, c, d = boxes[j]
+            if left > right:
+                break
+            if group == other or low > top or high < bottom:
+                continue
+            if _side(a,b,c)*_side(a,b,d) <= 0 and _side(c,d,a)*_side(c,d,b) <= 0:
+                return True
+    return False

@@ -54,4 +54,4 @@ for(const density of ['compact','normal','detailed']){
   if(density!=='normal') assert.match(html,new RegExp(`class="lb-classic lb-${density}"`));
   if(density!=='normal') assert.match(html,new RegExp(`\\.lb-classic\\.lb-${density}`), 'density has matching CSS');
 }
-console.log('PASS: COMPLETE(4) frontend CO2 warnings, order, density, compatibility (25 checks)');
+console.log('PASS: frontend CO2 warnings, order, density, compatibility (25 checks)');

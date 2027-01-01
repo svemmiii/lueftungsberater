@@ -1,10 +1,4 @@
-"""Persistent hard-safety fallback across provider outages and reloads.
-
-Only normalized *hard* close-window decisions are persisted. Raw provider
-payloads are deliberately not stored. A provider that is explicitly clear wins
-immediately; unknown/unavailable states may reuse the last confirmed hard lock
-for a bounded period only.
-"""
+"""Preserve confirmed safety locks through outages and reloads."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -19,12 +13,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .air_sensors import state_is_fresh, state_number
-from .providers import GUST_HARD_LOCK_KMH, WIND_HARD_LOCK_KMH, _wind_to_kmh
+from .warning_language import adds_protection, legacy_actions, new_actions, protection_evidence
+from .providers import GUST_HARD_LOCK_KMH, WIND_HARD_LOCK_KMH, _wind_rank, _wind_to_kmh
 from .const import (
     CONF_WARNING_SOURCE,
     CONF_SHOW_GENERAL_WARNINGS,
     CONF_WEATHER,
     DATA_SAFETY_STATE,
+    DATA_AUTO_PROVIDER_CACHE,
     DOMAIN,
     SAFETY_FALLBACK_MAX_AGE,
     STORAGE_VERSION,
@@ -157,6 +153,7 @@ def _weather_source_reliably_readable(
     if source.startswith("weather."):
         if measurement == "condition" or reason in {
             "weather_hail_danger", "weather_thunderstorm_danger",
+                    "weather_hailstorm_danger", "weather_ice_pellets_danger",
             "weather_exceptional_danger",
         }:
             # A real HA weather condition must be a known condition, not an
@@ -214,6 +211,7 @@ def _weather_source_confirmed_safe(
         return state.state == "off"
     if source.startswith("weather."):
         if (reason in {"weather_hail_danger", "weather_thunderstorm_danger",
+                    "weather_hailstorm_danger", "weather_ice_pellets_danger",
                        "weather_exceptional_danger"}
                 or (measurement == "condition" and reason != "weather_wind_danger")):
             return state.state not in {"hail", "lightning", "lightning-rainy", "exceptional"}
@@ -538,24 +536,30 @@ def _warning_provider_availability(
     availability_map = getattr(warnings, "provider_availability", {})
     previous_key = str(previous.get("source_key") or "") if isinstance(previous, dict) else ""
 
-    # A new, *confirmed* manual hard warning takes precedence over clearance
-    # of an older automatic warning. Otherwise an old auto source returning
-    # CLEAR can prevent the newly active manual hazard from being persisted,
-    # leaving no fallback when that manual feed goes offline moments later.
-    # Only accept the actually configured HA warning integration, not a
-    # stale/foreign source key or a mere informational NINA notice.
+    # A confirmed warning from the configured manual source takes priority
+    # over clearance from an older automatic source.
     selected_manual_source = str(entry.data.get(CONF_WARNING_SOURCE) or "")
+
+    def manual_active(domain: str) -> bool:
+        weather_lock = bool(getattr(warnings, "weather_hard_lock", False))
+        if domain == "dwd_weather_warnings":
+            return weather_lock
+        if (getattr(warnings, "nina_status", "none") == "danger"
+                and getattr(warnings, "official_close_instruction", False)):
+            return True
+        # A combined feed can also carry a wind lock from the automatic source.
+        return domain == "nina" and weather_lock and any(
+            item.get("kind") == "warning_weather_danger"
+            and item.get("origin") == f"manual:{selected_manual_source}"
+            for item in getattr(warnings, "warning_observations", ())
+        )
+
     if (selected_manual_source
             and selected_manual_source != WARNING_SOURCE_NONE
             and current_safety_key == selected_manual_source):
         selected_entry = hass.config_entries.async_get_entry(selected_manual_source)
-        if selected_entry is not None:
-            if selected_entry.domain == "dwd_weather_warnings":
-                if bool(getattr(warnings, "weather_hard_lock", False)):
-                    return "active", current_safety_key
-            elif (getattr(warnings, "nina_status", "none") == "danger"
-                  and bool(getattr(warnings, "official_close_instruction", False))):
-                return "active", current_safety_key
+        if selected_entry is not None and manual_active(selected_entry.domain):
+            return "active", current_safety_key
 
     if current_safety_key.startswith("auto_warning:") and (
         bool(getattr(warnings, "official_close_instruction", False))
@@ -666,16 +670,16 @@ def _warning_provider_availability(
     # A currently confirmed hard instruction always wins and refreshes the
     # persisted guard. This is deliberately checked before availability so a
     # provider with several slots cannot be downgraded by one unrelated slot.
-    if source_entry.domain == "dwd_weather_warnings":
-        if bool(getattr(warnings, "weather_hard_lock", False)):
-            return "active", str(getattr(warnings, "safety_source_key", None) or source_key)
-    elif bool(getattr(warnings, "official_close_instruction", False)) and (
-        getattr(warnings, "nina_status", "none") == "danger"
-    ):
+    if manual_active(source_entry.domain):
         return "active", str(getattr(warnings, "safety_source_key", None) or source_key)
 
     if getattr(warnings, "warning_ambiguous_clear", False):
         return "unknown", previous_key or source_key
+
+    # A partial slot inventory cannot retire this source's bounded fallback.
+    if (source_entry.domain == "nina" and previous_key == source_key
+            and isinstance(availability_map, dict) and availability_map.get(source_key) is False):
+        return "unknown", source_key
 
     # Only a cancellation of the *same* previously relevant warning may
     # release a persisted hard lock. A drinking-water all-clear (or a new slot)
@@ -782,16 +786,7 @@ def _weather_provider_availability(
     weather: Any,
     previous: dict[str, Any] | None,
 ) -> tuple[SafetyAvailability, str]:
-    """Return live-weather safety availability from the actual hazard source.
-
-    The selected ``weather.*`` entity is only one possible source. A local wind
-    or gust sensor can independently create a hard window danger, including
-    while ``weather.*`` itself is unavailable. Once such a danger is persisted,
-    CLEAR is therefore allowed only when every entity that produced the hard
-    danger is currently available and the fresh assessment no longer reports it.
-    If any of those exact entities is unavailable, the state is UNKNOWN and the
-    bounded fallback remains in force.
-    """
+    """Check the provider responsible for the hazard before releasing its guard."""
     auto_key = str(getattr(weather, "safety_source_key", None) or "")
     previous_key = str(previous.get("source_key") or "") if isinstance(previous, dict) else ""
     # Local hazard sensors remain individually authoritative when automatic
@@ -930,6 +925,30 @@ def _record_from_warning(
     }
 
 
+def _auto_hazard_stamp(weather, part, now, previous=None):
+    field = {"condition": "condition", "gust": "wind_gust", "wind": "wind_speed"}.get(
+        part.get("hazard_measurement"), "condition")
+    data = (getattr(weather, "measurement_sources", None) or {}).get(field, {})
+    if not isinstance(data, dict):
+        return None
+    stamp = _parse_datetime(data.get("fetched_at"))
+    observation = _parse_datetime(data.get("observation_at"))
+    if data.get("observation_at") and observation is None:
+        return None
+    if observation and observation > now:
+        return None
+    # A new HTTP response may describe an older observation. It must not
+    # clear a more recent hazard or restart its protection period.
+    prior = part if previous is None else previous
+    previous_observation = _parse_datetime(prior.get("observed_at"))
+    previous_fetch = _parse_datetime(prior.get("last_confirmed_at"))
+    if previous_observation and (not observation or observation < previous_observation):
+        return None
+    if previous_fetch and stamp and stamp < previous_fetch:
+        return None
+    return stamp if stamp and stamp <= now else None
+
+
 def _record_from_weather(weather: Any, source_key: str, now: datetime) -> dict[str, Any]:
     danger_sources = sorted(
         str(item)
@@ -1045,6 +1064,279 @@ def _apply_weather_record(weather: Any, record: dict[str, Any]) -> None:
         }
 
 
+def _nina_identity(part):
+    source = part.get("source_key") or ""
+    if not source.startswith("auto_warning:") or ":nina_auto_" not in source:
+        return None
+    sender, _, stamp = str(part.get("cap", "")).partition("\x1f")
+    if sender and _parse_datetime(stamp):
+        return source.rsplit(":", 1)[-1], part.get("id"), sender
+    return None
+
+
+def _nina_area(shape):
+    """Keep only polygon coordinates, never the CAP body or feature properties."""
+    import json
+
+    def strip(item):
+        kind = item.get("type") if isinstance(item, dict) else None
+        if kind == "Feature":
+            return strip(item.get("geometry"))
+        if kind in {"FeatureCollection", "GeometryCollection"}:
+            items = item.get("features" if kind == "FeatureCollection" else "geometries")
+            return {"type": "GeometryCollection", "geometries": [strip(i) for i in items]}
+        if kind in {"Polygon", "MultiPolygon"}:
+            return {"type": kind, "coordinates": item.get("coordinates")}
+        return None
+
+    try:
+        area = strip(shape)
+        if area and len(json.dumps(area, allow_nan=False)) <= 131072:
+            return area
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return None
+
+
+def _nina_cancellations(data, now, *, elevation=None, unresolved=None, prior=(),
+                        conflicts=None, revisions=(), pending=None, comparisons=None, explicit=None):
+    """Resolve each explicitly withdrawn CAP revision independently."""
+    from .providers import (
+        _evaluate_air_warning,
+        _cap_action_context,
+        _cap_identity_signature,
+        _sourced_cap_reference_identities,
+    )
+
+    previous = {
+        (*identity[:2], part["cap"]): part
+        for part in prior if isinstance(part, dict) and (identity := _nina_identity(part))
+        and _revision_valid(part, now)
+    }
+    # An alert and its update may arrive together on the first fetch, in either order.
+    current = {}
+    for item in (*data.warnings, *getattr(data, "withdrawn_evidence", ())):
+        if item.msg_type.lower() in {"alert", "update"} and item.sender and item.issued_at:
+            key = (item.provider_domain, item.warning_id, _cap_identity_signature(item.sender, item.issued_at))
+            current.setdefault(key, []).append(item)
+    saved = {
+        (*ident[:2], part["cap"]): part
+        for part in revisions if isinstance(part, dict) and part.get("withdrawn")
+        and (ident := _nina_identity(part)) and _revision_valid(part, now)
+    }
+    # An explicit Cancel may also retire an Update in the same response.
+    retired = {key for key, part in saved.items() if part.get("explicit_cancel")}
+    if comparisons is None:
+        comparisons = {}
+    cancelled = {}
+    disputed = set()
+    candidates = []
+    for record in data.warnings:
+        kind = record.msg_type.lower()
+        if kind not in {"cancel", "update"} or not record.sender or not record.references:
+            continue
+        status, _, uncertain = _cap_action_context(
+            record, _evaluate_air_warning, now, elevation=elevation
+        )
+        withdrawn = status == "clear" and not uncertain
+        if not withdrawn and unresolved is None:
+            continue
+        proof = record.evidence_at or data.fetched_at
+        if not proof or not timedelta(0) <= now - proof < SAFETY_FALLBACK_MAX_AGE:
+            continue
+        refs = _sourced_cap_reference_identities(record.references, envelope=record, now=now)
+        if not refs and not withdrawn and unresolved is not None:
+            # An expired follow-up is not evidence that the referenced alert vanished.
+            refs = _sourced_cap_reference_identities(
+                record.references, message_id=record.warning_id, provider_domain=record.provider_domain,
+            )
+        # A later fetch must not move the comparison across an original order's validity boundary.
+        at = _parse_datetime(record.issued_at) or proof
+        actions = (set(protection_evidence(record, now, elevation=elevation))
+                   if withdrawn and kind == "update" else set())
+        for identifier, signatures in refs.items():
+            for signature in signatures:
+                key = (record.provider_domain, identifier, signature)
+                if withdrawn and kind == "cancel":
+                    retired.add(key)
+                candidates.append((key, record, proof, at, actions, withdrawn))
+
+    def disputed_order(key, actions, at):
+        if key in current:
+            return any(new_actions(actions, protection_evidence(item, at, elevation=elevation))
+                       for item in current[key])
+        return key in previous and adds_protection(actions, previous[key], at=at)
+
+    for key, record, proof, at, actions, withdrawn in candidates:
+        signature = _cap_identity_signature(record.sender, record.issued_at)
+        if (record.provider_domain, record.warning_id, signature) in retired:
+            continue
+        if not withdrawn or (actions and disputed_order(key, actions, at)):
+            disputed.add(key)
+            if withdrawn and conflicts is not None:
+                conflicts.add(key)
+            continue
+        cancelled[key] = max(cancelled.get(key, proof), proof)
+        comparisons[key] = max(comparisons.get(key, at), at)
+        if pending is not None and actions and key not in current and key not in previous:
+            pending.setdefault(key, {}).setdefault((record.warning_id, signature), set()).update(actions)
+
+    # Keep each update's own issue time even if its predecessor arrives on a later poll.
+    for key, part in saved.items():
+        if key in retired:
+            continue
+        for identifier, signature, at, actions in _pending_orders(part):
+            # A cancelled update cannot veto a later, independently verified
+            # withdrawal of the original. Its cancellation alone is not a release.
+            removed = (key[0], identifier, signature) in retired
+            if removed and at and key in cancelled and comparisons[key] > at:
+                continue
+            if key in current:
+                if not at or not actions or disputed_order(key, actions, at):
+                    disputed.add(key)
+                    if conflicts is not None:
+                        conflicts.add(key)
+            elif pending is not None and key in cancelled and actions and not removed:
+                pending.setdefault(key, {}).setdefault((identifier, signature), set()).update(actions)
+    for key in disputed:
+        cancelled.pop(key, None)
+    if explicit is not None:
+        explicit.update(retired.intersection(cancelled))
+    if unresolved is not None:
+        unresolved.update(disputed)
+    return cancelled
+
+
+def _revision_valid(part, now):
+    if not part.get("withdrawn"):
+        return _record_is_valid(part, part["source_key"], now)
+    proof = _parse_datetime(part.get("last_confirmed_at"))
+    end = _parse_datetime(part.get("valid_until"))
+    return bool(proof and end and proof <= now < end)
+
+
+def _pending_orders(part):
+    """Read per-update evidence and the earlier single-comparison format."""
+    rows = part.get("pending_updates")
+    if not rows and part.get("pending_actions"):
+        at = part.get("compared_at") or part.get("last_confirmed_at") or ""
+        rows = [["", "\x1f" + str(at), part["pending_actions"]]]
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, list) or len(row) != 3:
+            yield "", "", None, set()
+            continue
+        identifier, signature, values = row
+        if not (isinstance(identifier, str) and isinstance(signature, str)
+                and isinstance(values, list) and all(isinstance(s, str) for s in values)):
+            yield "", "", None, set()
+            continue
+        yield identifier, signature, _parse_datetime(signature.partition("\x1f")[2]), set(legacy_actions(values))
+
+
+def _withdrawal(source, identifier, cap, proof, expiry, pending=None, compared_at=None, *, explicit=False):
+    part = {
+        "source_key": source, "id": identifier, "cap": cap, "withdrawn": True,
+        "last_confirmed_at": proof.isoformat(),
+        "compared_at": (compared_at or proof).isoformat(),
+        "valid_until": (expiry or proof + SAFETY_FALLBACK_MAX_AGE).isoformat(),
+    }
+    if explicit:
+        part["explicit_cancel"] = True
+    elif pending:
+        part["pending_updates"] = [
+            [message, signature, sorted(actions)]
+            for (message, signature), actions in sorted(pending.items())
+        ]
+    return part
+
+
+async def async_check_nina_revisions(hass, entry, location):
+    """Reject replay before computing the warning, including on first refresh."""
+    from .auto_providers import _nina_contains
+
+    provider = hass.data.get(DOMAIN, {}).get(DATA_AUTO_PROVIDER_CACHE, {}).get(entry.entry_id)
+    if not provider or not provider.warning:
+        return
+    state = await _async_state(hass, entry)
+    now = dt_util.utcnow()
+    old = state.get("channels", {}).get(_WARNING_CHANNEL, {})
+    records = old.get("warning_records", []) if isinstance(old, dict) else []
+    data = provider.warning
+    # A late predecessor can disprove a withdrawal recorded before comparison.
+    conflicts = set()
+    cancelled = _nina_cancellations(
+        data, now, elevation=getattr(location, "elevation", None), prior=records, conflicts=conflicts,
+        revisions=state.get("nina_revisions", ()),
+    )
+    legacy = set()
+    for part in state.get("nina_revisions", ()):
+        if (isinstance(part, dict) and part.get("withdrawn")
+                and (ident := _nina_identity(part)) and _revision_valid(part, now)):
+            key = (*ident[:2], part["cap"])
+            if key not in conflicts:
+                if key not in cancelled and not part.get("compared_at") and not part.get("pending_actions"):
+                    legacy.add(key)
+                cancelled.setdefault(key, None)
+    if cancelled:
+        from .providers import _cap_identity_signature
+
+        retained = []
+        removed = []
+        for item in data.warnings:
+            key = item.provider_domain, item.warning_id, _cap_identity_signature(item.sender, item.issued_at)
+            if key not in cancelled:
+                retained.append(item)
+                continue
+            removed.append(item)
+            if key in legacy and hasattr(data, "unverified_withdrawals"):
+                data.unverified_withdrawals.add(key[:2])
+        if removed and hasattr(data, "withdrawn_evidence"):
+            data.withdrawn_evidence += tuple(removed)
+        data.warnings = retained
+    for index, part in enumerate([*records, *state.get("nina_revisions", [])]):
+        retired = index >= len(records)
+        if not isinstance(part, dict) or not (identity := _nina_identity(part)):
+            continue
+        if part.get("withdrawn") or not _revision_valid(part, now):
+            continue
+        domain, identifier, sender = identity
+        if (domain, identifier, part["cap"]) in cancelled:
+            continue
+        known = provider.nina_latest.get((domain, identifier))
+        if not known:
+            continue
+        key, incoming = known
+        sent = _parse_datetime(part["cap"].split("\x1f", 1)[1])
+        data = provider.warning
+        affected = any(item is incoming for item in data.warnings)
+        if incoming.sender != sender:
+            if retired or affected:
+                continue
+        elif incoming.issued_at and (incoming.issued_at > sent or (
+            incoming.issued_at == sent and (
+                (retired and not part.get("withdrawn")) or (not retired and affected)
+            )
+        )):
+            continue
+        if not affected:
+            if retired:
+                continue
+            inside = None
+            if part.get("area") and location and location.available:
+                inside = await hass.async_add_executor_job(
+                    _nina_contains, part["area"], location.latitude, location.longitude
+                )
+                if provider.warning is not data:
+                    return
+            if inside is False:
+                continue
+        data.warnings = [item for item in data.warnings if item is not incoming]
+        provider.nina_unresolved.add((domain, identifier))
+        provider.nina_cache.pop(key, None)
+        data.available = False
+        data.source_availability[domain] = False
+
+
 async def async_apply_persistent_safety_state(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -1059,6 +1351,68 @@ async def async_apply_persistent_safety_state(
         state["channels"] = channels
     now = dt_util.utcnow()
     changed = False
+
+    def unverified_clear(old):
+        """Check individual CAP identities when a persisted warning disappears."""
+        source = old.get("source_key") or ""
+        if not getattr(hass, "data", None) or not source.startswith("auto_warning:") or ":nina_auto_" not in source:
+            return False
+        sender, _, prior = str(old.get("cap", "")).partition("\x1f")
+        issued = _parse_datetime(prior)
+        if not issued:
+            return False
+        provider = hass.data.get(DOMAIN, {}).get(DATA_AUTO_PROVIDER_CACHE, {}).get(entry.entry_id)
+        if not provider:
+            return False
+        domain = source.rsplit(":", 1)[-1]
+        ident = (domain, old.get("id"))
+        known = provider.nina_latest.get(ident)
+        if not provider.warning:
+            return False
+        same_location = source == f"{provider.warning.safety_source_key}:{domain}"
+        if not same_location and not (
+            known and any(item is known[1] for item in provider.warning.warnings)
+        ):
+            return False
+        if not known:
+            if ident not in provider.nina_unresolved:
+                return False
+            provider.warning.available = False
+            provider.warning.source_availability[domain] = False
+            return True
+        key, incoming = known
+        cached = provider.nina_cache.get(key)
+        if (incoming.issued_at and issued < incoming.issued_at <= now
+                and incoming.sender == sender and cached and cached[1].get("identifier") == ident[1]):
+            return False
+        provider.nina_cache.pop(key, None)
+        provider.nina_latest.pop(ident, None)
+        provider.nina_unresolved.add(ident)
+        provider.warning.warnings = [item for item in provider.warning.warnings if item is not incoming]
+        provider.warning.available = False
+        provider.warning.source_availability[domain] = False
+        return True
+
+    def referenced_withdrawal(old) -> bool | None:
+        """Check automatic NINA withdrawals per issuing authority and alert."""
+        source = old.get("source_key") or ""
+        if (not getattr(hass, "data", None) or not source.startswith("auto_warning:")
+                or ":nina_auto_" not in source or not old.get("cap")):
+            return None
+        data = provider.warning if provider else None
+        domain = source.rsplit(":", 1)[-1]
+        active_source = getattr(warnings, "safety_source_key", None)
+        if (not data or not data.safety_source_key
+                or active_source not in (data.safety_source_key, f"{data.safety_source_key}:{domain}")):
+            return False if original_warning_notice == "all_clear" else None
+        key = (domain, old["id"], old["cap"])
+        if key in cancellations:
+            return True
+        if key in disputed_refs:
+            return False
+        if key in unresolved_updates:
+            return False
+        return False if original_warning_notice == "all_clear" else None
 
     previous_warning = channels.get(_WARNING_CHANNEL)
     # Keep the raw CAP cancellation for per-message reconciliation. The UI
@@ -1124,6 +1478,13 @@ async def async_apply_persistent_safety_state(
         return (str(record.get("id") or ""), str(record.get("origin") or ""),
                 str(record.get("cap") or ""), slot)
 
+    def _manual_nina_component(record: dict[str, Any]) -> bool:
+        """Only the manual component of a mixed NINA feed uses the slot deadline."""
+        domain = str(record.get("provider_domain") or "")
+        return domain == "nina" or (
+            str(record.get("origin") or "").startswith("manual:") and "nina" in domain.split("+")
+        )
+
     def _valid_component(record: dict[str, Any]) -> bool:
         return _record_is_valid(record, str(record.get("source_key") or ""), now)
 
@@ -1144,11 +1505,8 @@ async def async_apply_persistent_safety_state(
         stored = record.get("warning_records")
         if isinstance(stored, list):
             loaded_parts = [dict(part) for part in stored if isinstance(part, dict)]
-            # COMPLETE(10) (and some legacy aggregates below) attached the
-            # *strongest* manual slot to every independent warning. When two
-            # stored manual alerts share that slot but have no per-alert entity,
-            # it cannot certify clearance of either. Remove the unverified
-            # slot mapping; keep each old TTL until all slots can be checked.
+            # A shared legacy slot cannot clear independent alerts.
+            # Preserve each TTL until the individual sources are verified.
             grouped: dict[tuple[str, str], int] = {}
             for part in loaded_parts:
                 origin = str(part.get("origin") or "")
@@ -1193,6 +1551,26 @@ async def async_apply_persistent_safety_state(
         _identity(part): part for part in _records_from_legacy(previous_warning)
         if _valid_component(part)
     }
+    # A cached detail response may predate a self-contained live wind headline.
+    # Keep the newer assertion and its deadline together, including after reload.
+    for proof in getattr(warnings, "warning_observations", ()):
+        if proof.get("kind") != "warning_weather_danger":
+            continue
+        prior = previous_records.get(_identity(proof))
+        if not (prior and _manual_nina_component(prior)
+                and prior.get("kind") == proof["kind"] and prior.get("notice")):
+            continue
+        observed = _parse_datetime(proof.get("confirmed_at"))
+        confirmed = _parse_datetime(prior.get("last_confirmed_at"))
+        if not (observed and confirmed and observed < confirmed):
+            continue
+        for index, notice in enumerate(warnings.warning_notices):
+            if notice == proof.get("notice"):
+                warnings.warning_notices[index] = dict(prior["notice"], using_cached_data=True)
+                break
+        proof.update(confirmed_at=prior["last_confirmed_at"], notice=prior["notice"],
+                     reason_key=prior["reason_key"], reason_args=prior["reason_args"],
+                     expires=prior.get("cap_expires"))
     latest = _record_from_warning(warnings, warning_source, now) if warning_availability == "active" else None
     current_parts = _warning_components(latest) if latest else []
     if latest is not None and not current_parts:
@@ -1221,6 +1599,11 @@ async def async_apply_persistent_safety_state(
                 if isinstance(item, dict) and _identity(item) == key
             ), None)
             if observation is not None:
+                if "protection" in observation:
+                    candidate["protection"] = observation["protection"]
+                    candidate["protection_local"] = True
+                    if "protection_periods" in observation:
+                        candidate["protection_periods"] = observation["protection_periods"]
                 if isinstance(observation.get("notice"), dict):
                     candidate["notice"] = dict(observation["notice"])
                 if observation.get("kind") in {"nina_danger", "warning_weather_danger"}:
@@ -1233,6 +1616,7 @@ async def async_apply_persistent_safety_state(
                     expires_at = _parse_datetime(observation.get("expires"))
                     valid_until = proof_at + SAFETY_FALLBACK_MAX_AGE
                     if expires_at is not None:
+                        candidate["cap_expires"] = expires_at.isoformat()
                         valid_until = min(valid_until, expires_at)
                     candidate["valid_until"] = valid_until.isoformat()
             # An assessment merged from two live sources can carry a single
@@ -1267,6 +1651,15 @@ async def async_apply_persistent_safety_state(
                     # extending a missing feed's independently bounded TTL.
                     candidate["last_confirmed_at"] = old["last_confirmed_at"]
                     candidate["valid_until"] = old["valid_until"]
+                if _manual_nina_component(candidate):
+                    if old_seen and latest_seen and latest_seen < old_seen:
+                        candidate.pop("cap_expires", None)
+                    expiry = candidate.get("cap_expires") or old.get("cap_expires")
+                    end = _parse_datetime(expiry)
+                    limit = _parse_datetime(candidate["valid_until"])
+                    if end and limit:
+                        candidate["cap_expires"] = end.isoformat()
+                        candidate["valid_until"] = min(end, limit).isoformat()
             if _valid_component(candidate):
                 updated[key] = candidate
 
@@ -1274,13 +1667,104 @@ async def async_apply_persistent_safety_state(
     # strongest-warning identity. New confirmed warnings have already been
     # added and cannot be vetoed by a previous unverified one.
     missing_statuses: dict[tuple[str, str, str, str], str] = {}
+    provider = None
+    if getattr(hass, "data", None):
+        provider = hass.data.get(DOMAIN, {}).get(DATA_AUTO_PROVIDER_CACHE, {}).get(entry.entry_id)
+    cancellations = {}
+    unresolved_updates = set()
+    conflicts = set()
+    pending = {}
+    comparisons = {}
+    explicit = set()
+    if provider and provider.warning:
+        from .location import effective_location
+
+        try:
+            elevation = effective_location(hass, entry).elevation
+        except (AttributeError, TypeError, ValueError):
+            elevation = None
+        cancellations = _nina_cancellations(
+            provider.warning, now, elevation=elevation, unresolved=unresolved_updates,
+            prior=previous_records.values(), conflicts=conflicts,
+            revisions=state.get("nina_revisions", ()), pending=pending, comparisons=comparisons, explicit=explicit,
+        )
+    disputed_refs = set()
+    withdrawn_caps = {}
+    for (domain, identifier, cap), proof in cancellations.items():
+        if not domain.startswith("nina_auto_"):
+            continue
+        source_key = f"{provider.warning.safety_source_key}:{domain}"
+        author, _, sent = cap.partition("\x1f")
+        for old in previous_records.values():
+            if _nina_identity(old) != (domain, identifier, author):
+                continue
+            key = (domain, identifier, old["cap"])
+            if key in cancellations or key in disputed_refs:
+                continue
+            disputed_refs.add(key)
+            prior_stamp = old["cap"].partition("\x1f")[2]
+            _LOGGER.debug("CAP reference time mismatch for %s (stored %s, referenced %s)",
+                          domain, prior_stamp, sent)
+            warnings.warning_ambiguous_clear = True
+            warnings.warning_notices.append({"id": identifier, "interpretation_uncertain": True})
+        prior = next((p for p in previous_records.values()
+                      if p.get("id") == identifier and p.get("cap") == cap
+                      and p["source_key"].endswith(":" + domain)), {})
+        withdrawn_caps[(domain, identifier, cap)] = _withdrawal(
+            source_key, identifier, cap, proof, _parse_datetime(prior.get("cap_expires")),
+            pending.get((domain, identifier, cap)), comparisons.get((domain, identifier, cap)),
+            explicit=(domain, identifier, cap) in explicit,
+        )
+    confirmed = {}
+    if provider and provider.warning:
+        for part in updated.values():
+            if identity := _nina_identity(part):
+                confirmed[identity] = _parse_datetime(part["cap"].split("\x1f", 1)[1])
     for key, old in previous_records.items():
         if key in updated:
+            continue
+        identity = _nina_identity(old) if provider and provider.warning else None
+        if identity in confirmed and confirmed[identity] >= _parse_datetime(old["cap"].split("\x1f", 1)[1]):
             continue
         # A proven CAP withdrawal is independent of every other provider
         # failure. Match the exact automatic location, sender, id and sent.
         if (old.get("cap") and (old.get("origin"), old.get("id"), old.get("cap"))
                 in getattr(warnings, "retired_cap", ())):
+            continue
+        withdrawn = referenced_withdrawal(old)
+        manual_pending = (
+            _manual_nina_component(old) and old.get("source_key") == entry.data.get(CONF_WARNING_SOURCE)
+            and (old.get("id"), old.get("cap")) in getattr(warnings, "pending_manual_updates", ())
+        )
+        if (_manual_nina_component(old) and old.get("source_key") == entry.data.get(CONF_WARNING_SOURCE)
+                and old.get("cap")):
+            withdrawals = getattr(warnings, "manual_withdrawals", {})
+            ref = (old["id"], old["cap"])
+            if ref in withdrawals:
+                if adds_protection(withdrawals[ref], old):
+                    manual_pending = True
+                else:
+                    withdrawn = True
+            elif any(identifier == old["id"] for identifier, _ in withdrawals):
+                manual_pending = True
+        if manual_pending:
+            withdrawn = False
+        if (withdrawn is False and old.get("kind") == "nina_danger"
+                and not getattr(warnings, "official_close_instruction", False)
+                and (manual_pending or (identity and (*identity[:2], old["cap"]) in unresolved_updates))):
+            warnings.warning_ambiguous_clear = True
+            notices = getattr(warnings, "warning_notices", [])
+            if not any(n.get("interpretation_uncertain") for n in notices):
+                notices.append({"id": old["id"], "interpretation_uncertain": True})
+        if withdrawn is not None:
+            if withdrawn and identity:
+                withdrawn_caps.setdefault(
+                    (*identity[:2], old["cap"]),
+                    _withdrawal(old["source_key"], old["id"], old["cap"], now,
+                                _parse_datetime(old.get("cap_expires"))),
+                )
+            elif not withdrawn:
+                missing_statuses[key] = "unknown"
             continue
         singular = {
             **old,
@@ -1300,6 +1784,9 @@ async def async_apply_persistent_safety_state(
                      "warning_notice_kind", "warning_ambiguous_clear",
                      "warning_ids", "warning_cap_identities"):
             setattr(inactive, attr, getattr(warnings, attr, None))
+        scoped = getattr(warnings, "uncertain_alerts", ())
+        if scoped and old.get("id") and old.get("source_key"):
+            inactive.warning_ambiguous_clear = (old["source_key"], old["id"]) in scoped
         inactive.warning_notice_kind = original_warning_notice
         inactive.official_close_instruction = False
         inactive.weather_hard_lock = False
@@ -1312,6 +1799,8 @@ async def async_apply_persistent_safety_state(
             getattr(warnings, "warning_cap_identities", {}),
         ):
             status = "unknown"
+        if status == "clear" and unverified_clear(old):
+            status = "unknown"
         missing_statuses[key] = status
 
     # Reconcile each historic hazard independently. A verified clearance of A
@@ -1321,8 +1810,93 @@ async def async_apply_persistent_safety_state(
         if status != "clear":
             updated[key] = previous_records[key]
 
+    retired = {
+        _nina_identity(p): p for p in state.get("nina_revisions", [])
+        if isinstance(p, dict) and not p.get("withdrawn") and _nina_identity(p) and _revision_valid(p, now)
+    }
+    if provider and provider.warning:
+        for key, part in updated.items():
+            ident = _nina_identity(part)
+            if not ident:
+                continue
+            existing = previous_records.get(key, {}).get("area")
+            if existing:
+                part["area"] = existing
+                continue
+            known = provider.nina_latest.get(ident[:2])
+            if not known or known[1].sender != ident[2]:
+                continue
+            cached = provider.nina_cache.get(known[0])
+            if cached and known[1].issued_at == _parse_datetime(part["cap"].split("\x1f", 1)[1]):
+                area = await hass.async_add_executor_job(_nina_area, cached[2])
+                if area:
+                    part["area"] = area
+        for key, status in missing_statuses.items():
+            part = previous_records[key]
+            if status != "clear" or not (ident := _nina_identity(part)):
+                continue
+            known = provider.nina_latest.get(ident[:2])
+            if not known or known[1].sender != ident[2]:
+                continue
+            sent = known[1].issued_at
+            if sent and _parse_datetime(part["cap"].split("\x1f", 1)[1]) < sent <= now:
+                retired[ident] = {
+                    "source_key": part["source_key"], "id": part["id"],
+                    "cap": ident[2] + "\x1f" + sent.isoformat(),
+                    "last_confirmed_at": now.isoformat(),
+                    "valid_until": (now + SAFETY_FALLBACK_MAX_AGE).isoformat(),
+                }
+    for part in state.get("nina_revisions", ()):
+        if (isinstance(part, dict) and part.get("withdrawn")
+                and (ident := _nina_identity(part)) and _revision_valid(part, now)):
+            key = (*ident[:2], part["cap"])
+            if key in conflicts:
+                continue
+            if key not in withdrawn_caps:
+                withdrawn_caps[key] = dict(part)
+            elif part["valid_until"] > withdrawn_caps[key]["valid_until"]:
+                withdrawn_caps[key]["valid_until"] = part["valid_until"]
+    if provider and provider.warning and withdrawn_caps:
+        from .providers import _cap_identity_signature
+
+        for (domain, identifier, cap), part in withdrawn_caps.items():
+            known = provider.nina_latest.get((domain, identifier))
+            if not known:
+                continue
+            alert = known[1]
+            if (not alert.timing_uncertain and alert.expires and alert.expires > now
+                    and _cap_identity_signature(alert.sender, alert.issued_at) == cap):
+                part["valid_until"] = alert.expires.isoformat()
+    revisions = sorted(
+        [*retired.values(), *withdrawn_caps.values()],
+        key=lambda item: item["last_confirmed_at"],
+    )[-64:]
+    if revisions != state.get("nina_revisions", []):
+        state["nina_revisions"] = revisions
+        changed = True
+
     if updated:
         parts = list(updated.values())
+        # Rank the restored proofs, not the expired detail responses.
+        manual_wind = [p for p in parts if _manual_nina_component(p)
+                       and p.get("kind") == "warning_weather_danger"
+                       and p.get("reason_key") and isinstance(p.get("reason_args"), dict)
+                       and "source_entity" in p and isinstance(p.get("notice"), dict)
+                       and any(isinstance(p["notice"].get(k), (int, float))
+                               for k in ("gust_max_kmh", "gust_min_kmh"))]
+        strongest = None
+        if manual_wind and all(_manual_nina_component(p) for p in parts
+                               if p.get("kind") == "warning_weather_danger"):
+            strongest = max(manual_wind, key=lambda p: _wind_rank(p["notice"]))
+        # A missing slot has no live timer. Retain each stored NINA deadline.
+        for part in parts:
+            if (part.get("kind") not in {"nina_danger", "warning_weather_danger"}
+                    or not _manual_nina_component(part)):
+                continue
+            end = _parse_datetime(part["valid_until"])
+            due = getattr(warnings, "next_transition_at", None)
+            if end is not None and end > now and (due is None or end < due):
+                warnings.next_transition_at = end
         # Prefer live advice when available, and otherwise the most recently
         # confirmed still-protected hazard. A legacy aggregate remains for
         # backwards-compatible cards, storage readers and older migrations.
@@ -1330,6 +1904,8 @@ async def async_apply_persistent_safety_state(
             max(parts, key=lambda item: item.get("last_confirmed_at") or "")
         )
         aggregate = dict(primary)
+        if strongest and primary.get("kind") == "warning_weather_danger":
+            aggregate.update({k: strongest[k] for k in ("source_entity", "reason_key", "reason_args")})
         # Observations are transient per-refresh evidence, not part of the
         # persistent schema. The per-message verified times are stored below.
         aggregate.pop("warning_observations", None)
@@ -1356,6 +1932,12 @@ async def async_apply_persistent_safety_state(
         newest = max(parts, key=lambda item: item.get("valid_until") or "")
         aggregate["last_confirmed_at"] = oldest["last_confirmed_at"]
         aggregate["valid_until"] = newest["valid_until"]
+        # Keep the original aggregate intact while the same manual records are pending.
+        if (latest is None and isinstance(previous_warning, dict)
+                and previous_warning.get("source_key") == entry.data.get(CONF_WARNING_SOURCE)
+                and (getattr(warnings, "provider_availability", None) or {}).get(warning_source) is False
+                and previous_warning.get("warning_records") == aggregate["warning_records"]):
+            aggregate = previous_warning
         if (not _same_safety_payload(previous_warning, aggregate)
                 or (not isinstance(previous_warning, dict)
                     or previous_warning.get("warning_records") != aggregate["warning_records"])):
@@ -1363,6 +1945,14 @@ async def async_apply_persistent_safety_state(
             changed = True
         if latest is None or missing_statuses:
             _apply_warning_record(warnings, aggregate, restore_identity=latest is None)
+        if strongest:
+            warnings.source_weather_entity = strongest["source_entity"]
+            warnings.weather_reason_key = strongest["reason_key"]
+            warnings.weather_reason_args = dict(strongest["reason_args"])
+            warnings.weather_original_reason = strongest["notice"].get("headline")
+            onset = _parse_datetime(strongest["notice"].get("gust_onset") or strongest["notice"].get("onset"))
+            if onset and onset <= now and warnings.weather_reason_key == "official_wind_prelock":
+                warnings.weather_reason_key = "official_wind_lock"
     elif _WARNING_CHANNEL in channels:
         channels.pop(_WARNING_CHANNEL, None)
         changed = True
@@ -1446,13 +2036,8 @@ async def async_apply_persistent_safety_state(
                 "hazard_source": source,
                 "source_entities": [source],
             }
-            # Preserve a true non-wind hard condition such as hail. If a
-            # source also supplies wind/gust, label it as wind ONLY when the
-            # exact value crosses its respective hard-lock threshold. When
-            # wind and gust share one weather entity, select a truly hard
-            # reading rather than blindly preferring the gust field.
-            # An unrelated local hard gust must not inherit the *global*
-            # hail/thunderstorm reason of a different weather entity.
+            # Attribute hail and other conditions to their own source. For a shared
+            # wind and gust sensor retain the reading that actually crossed its limit.
             is_local_wind_source = source.startswith("sensor.") and source in {
                 str(getattr(weather, "source_wind", "") or ""),
                 str(getattr(weather, "source_gust", "") or ""),
@@ -1461,6 +2046,7 @@ async def async_apply_persistent_safety_state(
                 not is_local_wind_source
                 and str(getattr(weather, "weather_reason_key", "") or "") in {
                     "weather_hail_danger", "weather_thunderstorm_danger",
+                    "weather_hailstorm_danger", "weather_ice_pellets_danger",
                     "weather_exceptional_danger",
                 }
             )
@@ -1480,7 +2066,39 @@ async def async_apply_persistent_safety_state(
                         candidate["hazard_measurement"] = kind
                         break
             old = prior_weather_parts.get(source)
-            if old is not None and not _should_refresh_confirmation(old, now):
+            if source.startswith("auto_weather:"):
+                # Expiry ends fallback protection, not the identity of the
+                # observation. Replayed hourly weather cannot start a new TTL.
+                evidence_key = candidate["hazard_measurement"]
+                recent = state.get("weather_evidence")
+                if not isinstance(recent, dict) or recent.get("source") != source:
+                    recent = {"source": source}
+                prior = recent.get(evidence_key)
+                if (old is None and isinstance(prior, dict)
+                        and _parse_datetime(prior.get("last_confirmed_at"))
+                        and _parse_datetime(prior.get("valid_until"))):
+                    old = prior
+                stamp = _auto_hazard_stamp(weather, candidate, now, old or {})
+                if stamp:
+                    candidate["last_confirmed_at"] = stamp.isoformat()
+                    candidate["valid_until"] = (stamp + SAFETY_FALLBACK_MAX_AGE).isoformat()
+                    evidence = weather.measurement_sources.get(
+                        {"wind": "wind_speed", "gust": "wind_gust"}.get(candidate["hazard_measurement"], "condition"), {})
+                    candidate["observed_at"] = evidence.get("observation_at")
+                    if (old and candidate.get("observed_at") and
+                            _parse_datetime(candidate["observed_at"]) == _parse_datetime(old.get("observed_at"))):
+                        candidate["last_confirmed_at"] = old["last_confirmed_at"]
+                        candidate["valid_until"] = old["valid_until"]
+                elif old:
+                    candidate["observed_at"] = old.get("observed_at")
+                    candidate["last_confirmed_at"] = old["last_confirmed_at"]
+                    candidate["valid_until"] = old["valid_until"]
+                if stamp and candidate.get("observed_at"):
+                    evidence = {k: candidate[k] for k in ("observed_at", "last_confirmed_at", "valid_until")}
+                    if evidence != prior:
+                        state["weather_evidence"] = {**recent, evidence_key: evidence}
+                        changed = True
+            elif old is not None and not _should_refresh_confirmation(old, now):
                 candidate["last_confirmed_at"] = old["last_confirmed_at"]
                 candidate["valid_until"] = old["valid_until"]
             if _record_is_valid(candidate, str(candidate.get("source_key") or ""), now):
@@ -1498,12 +2116,13 @@ async def async_apply_persistent_safety_state(
             status = ("clear" if _weather_source_confirmed_safe(hass, source, old, now)
                       else "unknown")
         elif source.startswith("auto_weather:"):
-            status = (
-                "clear" if (
-                    str(getattr(weather, "safety_source_key", "") or "").startswith("auto_weather:")
-                    and getattr(weather, "provider_available", None) is True
-                ) else "unknown"
-            )
+            key = str(getattr(weather, "safety_source_key", "") or "")
+            stamp = _auto_hazard_stamp(weather, old, now)
+            previous_stamp = _parse_datetime(old.get("last_confirmed_at"))
+            verified = (stamp is not None and previous_stamp is not None and stamp >= previous_stamp
+                        and getattr(weather, "provider_available", None) is True)
+            moved = key.startswith("auto_weather:") and key != source
+            status = "clear" if moved or (key == source and verified) else "unknown"
         else:
             # Unknown legacy provenance: use the existing provider evaluator,
             # never an unrelated sensor's current value as clearance evidence.

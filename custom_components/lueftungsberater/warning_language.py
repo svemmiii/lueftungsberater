@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from functools import lru_cache
+from hashlib import sha256
 from html import unescape
 import math
 import re
@@ -19,66 +20,403 @@ import unicodedata
 import xml.etree.ElementTree as ET
 
 
-
-# Existing protective-action and all-clear language helpers.
 def normalized(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", str(text)).casefold().replace("’", "'").split())
 
 
-_WINDOWS = r"(?:portes?|fen[eê]tres?|ramen|deuren|porte|finestre)"
+@dataclass(frozen=True, slots=True)
+class _ActionRules:
+    """One language's predicates, their objects and their polarity."""
+    close: re.Pattern
+    negation: re.Pattern
+    prohibition: re.Pattern | None = None
 
 
-_VENT = r"(?:ventilation|climatisation|ventilatie|luchttoevoer|ventilazione|climatizzazione|condizionamento)"
+def _rules(orders, negation, prohibition=None):
+    def words(body):
+        return re.compile(rf"\b(?:{body})\b")
+    return _ActionRules(words("|".join(orders)), words(negation), words(prohibition) if prohibition else None)
 
 
-_CLOSE = tuple(re.compile(pattern) for pattern in (
-    rf"\b(?:fermez|fermer)\b.{{0,80}}\b{_WINDOWS}\b",
-    rf"\b(?:gardez|maintenez)\b.{{0,60}}\b{_WINDOWS}\b.{{0,50}}\bferm[eé]es?\b",
-    rf"\b(?:coupez|arr[eê]tez|[eé]teignez)\b.{{0,80}}\b{_VENT}\b",
-    r"\bsluit\b.{0,80}\b(?:ramen|deuren)\b",
-    r"\b(?:hou|houd)\b.{0,60}\b(?:ramen|deuren)\b.{0,40}\bgesloten\b",
-    r"\b(?:zet|schakel)\b.{0,70}\b(?:ventilatie|luchttoevoer)\b.{0,40}\buit\b",
-    r"\b(?:chiudi|chiudete|chiudere)\b.{0,80}\b(?:porte|finestre)\b",
-    r"\b(?:tieni|tenete|mantieni|mantenete)\b.{0,60}\b(?:porte|finestre)\b.{0,40}\bchiuse\b",
-    rf"\b(?:spegni|spegnete|spegnere|disattiva|disattivate)\b.{{0,80}}\b{_VENT}\b",
-))
+_DE_WINDOW = r"(?:(?:dach|keller|küchen|bad|fassaden|[a-zäöü]{0,18}(?:raum|zimmer|geschoss))?fenster|türen|tueren)"
+_DE_AIR = r"(?:(?:be)?l(?:ü|ue|u)ftung(?:en|sanlagen?)?|klimaanlagen?|(?:frisch|aussen)luftzufuhr)"
+_DE_MOD = r"(?:müssen|muessen|muss|soll(?:en|te|ten)?)"
+_DE_PREFIX = r"(?:(?:sie|bitte|alle|sämtliche|die|das|ihre?|offene[nms]?|sofort|jetzt|umgehend|unverzüglich|vorsorglich|(?:vorsichts|sicherheits)halber|weiterhin|trotzdem|unbedingt|auch|noch|stets|vorerst) ){0,7}"
+# Consume the whole prepositional phrase. Its noun is not the object of "close".
+_DE_ADJUNCT = (
+    r"(?:(?:im|in|zu|zur|wegen|aufgrund) (?:diese[mrn]? |ihre[mrn]? |de[mrs] )?"
+    r"(?:(?!(?:\w*fenster|türen)\b)[a-zäöü]+(?:en|er|em) )?\w+ )?+"
+)
+_DE_OBJECT = rf"{_DE_WINDOW}(?:(?: (?:und|oder|sowie) | */ *){_DE_PREFIX}{_DE_WINDOW})?"
+_DE_DURATION = r"(?: (?:weiterhin|vorerst|derzeit|sofort|umgehend|jetzt|unverzüglich|bis auf weiteres|vorsorglich|nach wie vor|stets|unbedingt)){0,3}"
+_EN_WINDOW = r"(?:windows?|doors?|skylights?)"
+_EN_OBJECT = rf"(?:(?:all|the|your|any|open) ){{0,4}}{_EN_WINDOW}(?: (?:and|or) (?:the |your )?{_EN_WINDOW})?"
+_EN_AIR = r"(?:(?:your|the) )?(?:ventilation|air conditioning)(?: system)?"
 
 
-_NEGATION = tuple(re.compile(pattern) for pattern in (
-    r"\b(?:ne|n')\s*(?:fermez|fermer|coupez|arr[eê]tez|[eé]teignez)\b.{0,55}\b(?:pas|plus)\b",
-    r"\b(?:sluit|houd|zet|schakel)\b.{0,65}\bniet\b",
-    r"\bnon\s+(?:chiudi|chiudete|chiudere|spegni|spegnete|spegnere|disattiva|disattivate|tenete|tieni)\b",
-    r"\b(?:pas|plus)\s+n[eé]cessaire\b.{0,50}\b(?:fermer|couper)\b",
-    r"\bniet\s+meer\b.{0,60}\b(?:gesloten|uitschakelen|sluiten)\b",
-    r"\bnon\s+[eè]\s+pi[uù]\s+necessario\b.{0,50}\b(?:chiudere|spegnere)\b",
-))
+def _obligation(subject, action):
+    return rf"(?:{subject} {_DE_MOD}|{_DE_MOD} {_DE_PREFIX}{subject}){_DE_DURATION} {action} werden"
 
 
-def has_foreign_close_order(text: str) -> bool:
-    for sentence in re.split(r"[.!?;\n]+", normalized(text)):
-        if any(pattern.search(sentence) for pattern in _NEGATION):
+_ACTION_LANGUAGES = {
+    "de": _rules((
+        rf"(?:schliessen|schliesst|geschlossen (?:halten|lassen)) (?:sie {_DE_ADJUNCT})?{_DE_PREFIX}{_DE_OBJECT}",
+        rf"(?:halten|lassen) sie {_DE_ADJUNCT}{_DE_PREFIX}{_DE_OBJECT}(?: (?:ihres|des) hauses| in (?:ihrer|ihrem|der|dem) \w+)?{_DE_DURATION} (?:ge|ver)schlossen",
+        rf"{_DE_OBJECT}(?: sind| ist| {_DE_MOD})?{_DE_DURATION} (?:(?:ge|ver)schlossen (?:zu )?(?:halten|lassen|bleiben)|(?:zu )?schliessen(?! (?:sich|wir|nicht)\b))",
+        _obligation(_DE_OBJECT, "geschlossen"),
+        _obligation(_DE_AIR, "(?:aus|ab)geschaltet"),
+        rf"{_DE_AIR}{_DE_DURATION} (?:abschalten|ausschalten|vermeiden|(?:aus|ab)geschaltet (?:lassen|bleiben|halten))",
+        rf"(?:vermeiden|abschalten|ausschalten) {_DE_PREFIX}{_DE_AIR}",
+        rf"schalten {_DE_PREFIX}(?:lüftungs- und )?{_DE_AIR}(?: und {_DE_PREFIX}{_DE_AIR})?{_DE_DURATION} (?:aus|ab)",
+        rf"{_DE_AIR} {_DE_MOD}{_DE_DURATION} (?:aus|ab)geschaltet bleiben",
+    ), r"nicht|kein(?:e|en)?|nie|weder|keinesfalls|brauchen|können|koennen|dürfen|duerfen|konnten?|mussten|sollten früher",
+        rf"(?:öffnen|oeffnen) sie {_DE_PREFIX}(?:keine?|nicht) {_DE_PREFIX}{_DE_OBJECT}"
+        rf"|(?:öffnen|oeffnen) sie {_DE_PREFIX}weder {_DE_PREFIX}{_DE_WINDOW} noch {_DE_PREFIX}{_DE_WINDOW}"
+        rf"|(?:öffnen|oeffnen) sie {_DE_PREFIX}{_DE_OBJECT}{_DE_DURATION} nicht"
+        rf"|{_DE_OBJECT} (?:dürfen |darf )?nicht (?:öffnen|oeffnen|geöffnet werden)"
+        rf"|(?:lüften|lueften) sie(?: bitte)?{_DE_DURATION} (?:nicht|keinesfalls)"
+        r"|(?:bitte |derzeit |vorerst |weiterhin |^)nicht (?:lüften|lueften)"),
+    "en": _rules((
+        rf"(?:close|shut) {_EN_OBJECT}",
+        rf"{_EN_OBJECT} (?:must|should) be (?:kept )?(?:closed|shut)",
+        rf"keep {_EN_OBJECT} (?:closed|shut)",
+        rf"continue (?:to follow (?:(?:the|previous|current) ){{0,2}}(?:advice|instructions?) (?:of|on) )?keeping {_EN_OBJECT} (?:closed|shut)",
+        rf"(?:turn|switch) (?:off {_EN_AIR}|{_EN_AIR} off)",
+        r"avoid outdoor air intake",
+    ), r"not|don't|needn't|never|neither|no (?:longer|need)|unnecessary",
+        rf"(?:do not|don't|must not|mustn't|never) (?:open {_EN_OBJECT}|ventilate)"
+        rf"|{_EN_OBJECT} must not be opened"),
+    "fr": _rules((
+        r"(?:fermez|fermer) .{0,55}\b(?:portes?|fen[eê]tres?)",
+        r"(?:gardez|maintenez) .{0,55}\b(?:portes?|fen[eê]tres?)\b.{0,45}\bferm[eé]es?",
+        r"(?:coupez|arr[eê]tez|[eé]teignez) .{0,55}\b(?:ventilation|climatisation)",
+    ), r"ne|pas|plus n[eé]cessaire", r"n'(?:ouvrez? pas (?:les |vos )?(?:portes?|fen[eê]tres?)|a[eé]rez? pas)"),
+    "nl": _rules((
+        r"sluit .{0,55}\b(?:ramen|deuren)",
+        r"houd? .{0,55}\b(?:ramen|deuren)\b.{0,40}\bgesloten",
+        r"(?:zet|schakel) .{0,55}\b(?:ventilatie|luchttoevoer)\b.{0,40}\buit",
+    ), r"niet|geen", r"(?:open (?:de |uw )?(?:ramen|deuren)|ventileer) niet"),
+    "it": _rules((
+        r"(?:chiudi|chiudete|chiudere) .{0,55}\b(?:porte|finestre)",
+        r"(?:tieni|tenete|mantieni|mantenete) .{0,55}\b(?:porte|finestre)\b.{0,40}\bchiuse",
+        r"(?:spegni|spegnete|spegnere|disattiva|disattivate) .{0,55}\b(?:ventilazione|climatizzazione|condizionamento)",
+    ), r"non", r"non (?:apri(?:te|re) (?:le )?(?:finestre|porte)|arieggi(?:ate|are))"),
+    "es": _rules((
+        r"(?:cierren?|cerrad) .{0,55}\b(?:puertas?|ventanas?)",
+        r"mantengan? .{0,55}\b(?:puertas?|ventanas?)\b.{0,35}\bcerradas?",
+    ), r"no", r"no (?:abran? (?:las )?(?:ventanas|puertas)|ventilen?)"),
+    "tr": _rules((
+        r"(?:pencere|kap[ıi]|havaland[ıi]rma)\w*\b.{0,65}\b(?:kapat[ıi]n(?:[ıi]z)?|kapal[ıi] tutun(?:uz)?)",
+    ), r"değil", r"(?:(?:pencere|kap[ıi])\w* aç|havaland[ıi]r)ma[yıi]*n(?:[ıi]z)?"),
+}
+
+_CONDITION = re.compile(
+    r"^(?:wenn|sobald|falls|sofern|erst nach|bei erneut(?:em|er|en)|ob|if|unless|when|once|si|lorsque|quand|als|indien|zodra|se|quando|cuando|eğer)\b"
+)
+_DEPENDENT = re.compile(r"\b(?:wenn|falls|sofern|sobald|only if|if|unless)\b")
+_CLOCK = r"\d{1,2}(?::\d{2})?(?: ?(?:uhr|am|pm))?"
+_DAY = r"(?:heute|(?:über)?morgen|\w+tag|mittwoch)(?: früh| abend)?"
+_UNTIL = re.compile(
+    rf"\b(?:bis (?:auf (?:weiteres|widerruf)|zum widerruf|zur (?:\w+en )?entwarnung"
+    rf"|zum (?:ende|abschluss) (?:der|des) \w+"
+    rf"|zur aufhebung (?:der|dieser) (?:warnung|anweisung|aufforderung)"
+    rf"|(?:(?:spätestens|voraussichtlich|gegen|etwa) )?(?:{_DAY}(?: (?:um )?{_CLOCK})?|{_CLOCK}))"
+    rf"|until (?:further notice|tomorrow|{_CLOCK}))\b"
+)
+_DURATION = re.compile(
+    r"\bbis [^,;]{0,100}?\b(?:wird|ist|besteht|endet|erfolgt)\b"
+    r"|\bbis (?:\w+ ){0,4}(?:kein\w*|nicht) (?:\w+ ){0,4}mehr \w+\b"
+    r"|\buntil (?:\w+ ){0,5}no longer(?: (?!and\b|but\b)\w+){1,4}\b"
+    r"|\buntil [^,;]{0,100}?\b(?:withdrawn|lifted|revoked)\b"
+    r"|(?:^|,? )(?:solange|auch (?:dann,? )?wenn|even if)\b"
+    r"[^,;]{0,160}?(?=$|,| und (?:bitte )?\w+en sie\b| and \w+\b)"
+)
+_CLEAR_TIME = r"(?:(?:ab sofort|mit sofortiger wirkung|jetzt|nun|soeben|hiermit|bereits|inzwischen|zwischenzeitlich|mittlerweile) )?"
+_REVOKE = r"(?:aufgehoben|widerrufen|zurückgenommen)"
+_CONDITIONAL_END = r"(?:sobald|wenn|falls|sofern|nachdem|erst|morgen|nach abschluss|nach ende|if|once|when)"
+_EN_REVOKE = r"(?:withdrawn|revoked|lifted)"
+_SCOPE_LIMIT = re.compile(
+    r"\bnicht (?:mehr|länger) (?:(?:nur|allein|ausschliesslich)\b|auf [^;.!?]{1,120} (?:beschränkt|begrenzt)\b)"
+)
+_ORDER_NOUN = r"(?:aufforderung|anweisung|(?:handlungs)?empfehlung)"
+_WITHDRAWN = re.compile(
+    rf"\b(?:(?:warnmeldung|warnung)(?=,)|{_ORDER_NOUN}\b[^,;.!?]{{0,90}})"
+    rf"(?:,(?:(?!\b(?:{_ORDER_NOUN}|gilt|bleibt|(?:besteht|ist)(?!,)|wurde|wird)\b)[^;.!?]){{1,240}}?,)? "
+    rf"(?:(?:wurde (?:um {_CLOCK} )?|ist |wird ){_CLEAR_TIME}{_REVOKE}|gilt {_CLEAR_TIME}(?P<ended>nicht mehr)"
+    rf"|kann (?:somit |nun |jetzt ){_REVOKE} werden)\b"
+    r"|\b(?:instruction|order|advice)\b(?:(?!\b(?:instruction|order|advice|remains|applies|was|is(?! \w+ing\b)|has|but)\b)[^;.!?]){0,220}?"
+    rf"\b(?:is|was|has (?:(?:now|already) )?been) {_EN_REVOKE}\b"
+)
+_REINSTATED = re.compile(
+    rf"(?:(?:aber|jedoch|und) )?(?:tritt|ist) (?:(?:aber|jedoch) )?{_CLEAR_TIME}wieder in kraft\b"
+    rf"|gilt {_CLEAR_TIME}wieder\b|(?:(?:but|and) )?(?:is |has (?:now )?been )(?:now )?reinstated\b"
+)
+_NEGATED_WITHDRAWAL = re.compile(
+    rf"\b(?:nicht|nie) {_REVOKE}\b|\bnot (?:yet )?(?:been )?{_EN_REVOKE}\b"
+)
+_BOUNDARY = re.compile(
+    r"\s*(?:,(?! (?:wenn|falls|sofern|sobald|if|unless)\b)|;|\b(?:aber|sondern|jedoch|damit|sodass|weil|but|mais|maar|ma|pero|ancak)\b)\s*"
+    rf"| (?:und|sowie)(?= {_DE_PREFIX}(?:{_DE_AIR}\b|lüftungs-)[^,;]{{0,60}}, (?:wenn|falls|sofern|sobald)\b"
+    rf"|, (?:wenn|falls|sofern|sobald) [^,;]{{1,60}}, {_DE_PREFIX}{_DE_AIR}\b)"
+    r"| und (?=(?:bitte )?\w+en sie\b)| et (?=(?:ne )?\w+ez\b)| and (?!(?:(?:the|your|all) )?(?:windows?|doors?|skylights?)\b)"
+)
+_SENTENCES = re.compile(r"([^.!?;]+)([.!?;]*)")
+
+
+def _withdrawal(match, following):
+    """Only remove a quoted order if the whole predicate ends it."""
+    tail = match.string[match.end():].lstrip(" ,")
+    if not tail and (subject := re.match(r"(?:sie|diese|it) ", following)):
+        tail = following[subject.end():]
+    if re.match(rf"(?:(?:aber|jedoch|allerdings|und zwar) )?{_CONDITIONAL_END}\b", tail):
+        return match[0]
+    if match["ended"]:
+        if _SCOPE_LIMIT.match(match.string, match.start("ended")) or re.match(r"bis [^,]{1,60},? sondern\b", tail):
+            return match[0]
+    return match[0] if _REINSTATED.match(tail) else ""
+
+
+_LINE_BREAK = re.compile(r"<(?:br\s*/?|/?(?:li|p))>", re.I)
+
+
+def _clauses(text):
+    # A line wrap can separate a negation from its verb. Only a new directive
+    # or list item is a hard break, and a leading condition governs its clause.
+    low = _LINE_BREAK.sub("\n", unescape(text))
+    low = re.sub(r"(?<![,\s])(?<!nicht)(?<!kein)(?<!weder)[ \t]*\n\s*(?=[•*-]|(?:bitte )?\w+en sie\b)", ";", low, flags=re.I)
+    low = re.sub(r"(?<![,\s])(?<! sie)(?<!bitte)\n\s*(?=alle fenster\b)", ";", low, flags=re.I)
+    low = re.sub(r"(?<=\d)\.(?=\d{2}\s*uhr\b)", ":", normalized(low))
+    for match in _SENTENCES.finditer(low):
+        sentence = match[1].strip(" ,•*-")
+        if not sentence or "?" in match[2] or _CONDITION.match(sentence):
             continue
-        if any(pattern.search(sentence) for pattern in _CLOSE):
-            return True
+        following = low[match.end():match.end() + 100].lstrip()
+        sentence = _WITHDRAWN.sub(lambda m: _withdrawal(m, following), sentence)
+        # A duration can sit between the object and its verb or negation.
+        if "bis " in sentence or "until " in sentence:
+            sentence = _UNTIL.sub(" ", sentence)
+        sentence = " ".join(_DURATION.sub(" ", sentence).split()).strip(" ,:")
+        sentence = re.sub(r"^[\w -]{1,32}:\s+(?=nicht (?:lüften|lueften)\b)", "", sentence)
+        sentence = re.sub(r"\b(not|don't|never|needn't),[^,]{1,60},\s*", r"\1 ", sentence)
+        sentence = re.sub(r"\b(nicht|kein\w*) (?:mehr )?(?:nötig|noetig|erforderlich|notwendig|bedarf),\s*", "nicht ", sentence)
+        # The negation applies to the withdrawal, not the quoted window order.
+        sentence = _NEGATED_WITHDRAWAL.sub(" ", sentence)
+        for part in _BOUNDARY.split(sentence):
+            if part and not _DEPENDENT.search(part) and not _CONDITION.match(part):
+                yield part
+
+
+def _action_matches(text):
+    for part in _clauses(text):
+        for language, rules in _ACTION_LANGUAGES.items():
+            if rules.prohibition and rules.prohibition.search(part) and not re.search(
+                r"\b(?:not (?:necessary|required)|no longer|nicht (?:mehr )?(?:nötig|erforderlich|notwendig)"
+                r"|nicht (?:nur|(?:für )?(?:länger|mehr|öfter) als|über längere zeit|zu (?:lange?|oft|häufig|viel))"
+                r"|not (?:only|(?:ventilate )?for (?:more|longer) than))\b", part
+            ):
+                yield language, True, rules.prohibition, part
+            if rules.close.search(part) and not rules.negation.search(part):
+                yield language, False, rules.close, part
+
+
+def _classify_actions(text: str) -> tuple[frozenset[str], frozenset[str]]:
+    orders, prohibitions = set(), set()
+    for language, prohibited, _, _ in _action_matches(text):
+        (prohibitions if prohibited else orders).add(language)
+    return frozenset(orders), frozenset(prohibitions)
+
+
+_cached_actions = lru_cache(maxsize=256)(_classify_actions)
+
+
+def has_foreign_close_order(text: str, *, include_german=False, include_prohibitions=True) -> bool:
+    """Cache only lexical evidence, never the applicability of a warning."""
+    if not text:
+        return False
+    orders, bans = (_cached_actions if len(text) <= 4096 else _classify_actions)(str(text))
+    if include_german:
+        return bool(orders or (include_prohibitions and bans))
+    languages = orders | bans if include_prohibitions else orders
+    return bool(languages - {"de"})
+
+
+_DANGER_SUBJECT = re.compile(r"\b(?:gefahr|gefahrenlage|(?:rauch)?warnung|rauch(?:entwicklung)?|smoke|danger|threat|warning|alert)\b")
+_CLEAR_SUBJECT = re.compile(r"\b(?:entwarnung|all[- ]clear)\b")
+_CONTINUES = re.compile(
+    r"\b(?:gilt|bleibt|fortbesteht|verlängert|behält|dauert an|hält (?:weiter )?an|breitet sich (?:weiter )?aus"
+    r"|besteht (?!nicht mehr|keine? )(?:weiter\w*|noch|fort|nach wie vor|unverändert)|besteht$"
+    r"|in kraft|aufrecht|aktiv|gültig|vorhanden|unverändert|verschärft|vorübergehend erhöht|erhöht"
+    r"|nicht (?:vorbei|aufgehoben|vorüber|vorueber|beendet|gebannt|beseitigt|zurückgenommen|widerrufen)"
+    r"|noch offen|erst (?:ab|morgen)|again|persists|remains|still (?:active|in (?:effect|force))"
+    r"|not (?:yet )?(?:been )?(?:lifted|revoked|given|over|passed)|is spreading)\b"
+)
+_DISPUTED_CLEAR = re.compile(
+    r"\b(?:nicht|nichtig|ungültig|irrtümlich|gegenstandslos|aufgehoben|ausstehend|offen|zurückgenommen"
+    r"|zurückzunehmen|widerrufen|angekündigt|erst|nur für|erfolgt (?:noch|nach|ab|morgen)|revoked|only"
+    r"|not (?:yet )?(?:been )?(?:given|issued)|will be given)\b"
+)
+_PARTIAL = re.compile(
+    r"\b(?:teil-?|teilweise |bedingte |partielle )entwarnung\b|\bbedingt entwarnt\b"
+    r"|\bentwarnung mit einschr(?:ä|ae)nkungen\b|\b(?:partial|conditional) all[- ]clear\b"
+    r"|\ball[- ]clear with restrictions\b"
+)
+_PENDING_CLEAR = re.compile(
+    r"\b(?:noch nicht entwarnt|bis zur aufhebung der warnung|nach erfolgter entwarnung"
+    r"|auf die entwarnung warten|(?:not an|no) all[- ]clear)\b|"
+    r"\b(?:keine|keinerlei|noch nicht|nicht|nur für|für teile|ausschliesslich für|bis zur|erst nach|bis zu einer|warten auf|sobald)\b"
+    r"[^.!?;]{0,100}\bentwarnung\b"
+    r"|\b(?:sobald|wenn|falls|sofern|nachdem|bis)\b[^.!?;]{0,85}\b(?:aufgehoben|vorüber|vorueber)\b"
+    rf"|\b(?:{_REVOKE}|vorüber|vorueber)\b[^.!?;]{{0,45}}\b(?:{_CONDITIONAL_END}|nur für|morgigen)\b"
+    rf"|\b(?:nicht (?:mehr|länger)|lifted|revoked)\b,? {_CONDITIONAL_END}\b"
+    rf"|\b(?:warnung|warnmeldung|gefahr|anweisung)\b[^.!?;]{{0,200}}\b"
+    rf"(?!wird {_CLEAR_TIME}{_REVOKE}\b)(?:wird|soll) (?:erst|morgen|später|ab)\b[^.!?;]{{0,80}}\b{_REVOKE}\b"
+    r"|\b(?:until|if|when|once)\b[^.!?;]{0,80}\b(?:lifted|revoked|all[- ]clear)\b"
+    r"|\b(?:erneut|weiterhin)\b[^.!?;]{0,35}\b(?:rauch|gefahr|schadstoffe)\b"
+    r"|\b(?:warten|warte)\b[^.!?;]{0,35}\b(?:entwarnung|all[- ]clear)\b"
+    r"|\b(?:warnmeldung|warnung)\b[^.!?;]{0,200}\b(?:kann|könnte|soll) (?:\w+ ){0,2}(?:widerrufen|aufgehoben) werden\b"
+    r"|\b(?:warning|alert)\b[^.!?,;]{0,60}\b(?:(?<!has been )(?<!was )(?<!is )revoked|will be lifted)\b"
+)
+_AFTER_EVENT = re.compile(
+    rf"\b(?:warnung|warnmeldung|gefahr|anweisung)\b[^.!?;]{{0,200}}\bwird nach [^.!?,;]{{0,60}}{_REVOKE}\b"
+)
+_CURRENT_CLEAR = re.compile(
+    r"\b(?:mit sofortiger wirkung|keine gefahr mehr|gefahr ist vor(?:über|ueber)|gefahr besteht nicht mehr)\b"
+)
+_NEW_SUBJECT = re.compile(
+    r",\s*| (?:und|and) (?=(?:die|das|der|eine?|the) )"
+)
+_PREDICATE = re.compile(
+    r"\b(?:ist|sind|war|wurden?|wird|hat|haben|besteht|gilt|bleibt|endet|is|was|has|remains)\b"
+)
+
+
+_RELEASED = re.compile(
+    rf"\b(?:gilt|besteht|bleibt|ist) {_CLEAR_TIME}(?:(?:für|in) (?:[\w-]+ ){{1,5}})?nicht (?:mehr|länger)\b"
+    r"|\bnicht (?:mehr|länger) (?:aktiv|gültig|in kraft)\b|\bkeine gefahr (?:mehr )?besteht\b"
+    rf"|\bgilt {_CLEAR_TIME}als (?:aufgehoben|beendet|widerrufen)\b"
+    r"|\b(?:no (?:danger|threat) remains|is no longer (?:in (?:force|effect)|active))\b"
+)
+
+
+_CONTINUATION = re.compile(
+    r"\b(?:(?:gilt|bleibt|besteht) (?:sie|es)"
+    r"|(?:sie|diese[rms]?|es) (?:gilt|bleibt|besteht)|it (?:remains|persists|is still))\b"
+)
+_ELLIPSIS = re.compile(
+    r"^(?:(?:im|in|für) (?:[\w-]+ ){1,5})?(?:weiterhin|nach wie vor|unverändert|in kraft|noch aktiv)$"
+)
+_EXCEPTION = re.compile(
+    r"\b(?:mit ausnahme (?:de[rs]|von)|ausgenommen|ausser(?! (?:gefahr|betrieb)\b)|except|excluding) (?=\w)"
+)
+_OTHER_MEASURE = re.compile(
+    r"\b(?:[\w-]*(?:sperrung|umleitung)(?:en)?|(?:park|halte|fahr)verbote?|[\w-]*strassenregelung(?:en)?|parking ban"
+    r"|(?:road|street)(?: closures?|(?= (?:is|remains) closed)))\b"
+)
+
+
+def _warning_exception(sentence):
+    """Only a directly named measure can redirect an exception away from the warning."""
+    for match in _EXCEPTION.finditer(sentence):
+        target = sentence[match.end():]
+        left = sentence[:match.start()].strip()
+        if left.startswith("von ") and _OTHER_MEASURE.search(left):
+            continue
+        direct = re.match(r"(?:(?:von|for) )?(?:(?:der|dem|die|the) )?(?:\w+en )?", target)
+        if _OTHER_MEASURE.match(target, direct.end()) or _OTHER_MEASURE.match(target):
+            continue
+        if not left and "," in target:
+            subject = target.split(",", 1)[1].strip()
+            if _OTHER_MEASURE.match(subject.removeprefix("the ")):
+                continue
+        return True
     return False
 
 
-def foreign_all_clear(text: str) -> bool:
-    """Recognize explicit full withdrawal; ambiguous/partial text stays unknown."""
+def _statements(low: str):
+    """Keep the subject across lists and relative clauses until its predicate."""
+    for sentence in re.split(r" (?:aber|jedoch|but) ", low):
+        subject = ""
+        # Commas inside a restricted area separate locations, not predicates.
+        sentence = _SCOPE_LIMIT.sub(lambda m: m[0].replace(",", " "), sentence)
+        parts = _NEW_SUBJECT.split(sentence)
+        for index, part in enumerate(parts):
+            if (subject and index + 1 < len(parts) and _PREDICATE.match(parts[index + 1])
+                    and re.match(r"(?:die|der|das|welche\w*|which|that) ", part)):
+                continue
+            if subject and not (_DANGER_SUBJECT.search(part) or _CLEAR_SUBJECT.search(part)):
+                part = f"{subject} {part}"
+            match = _DANGER_SUBJECT.search(part) or _CLEAR_SUBJECT.search(part)
+            # A location list may occur between an auxiliary and its participle.
+            pending = re.search(r"\b(?:wurden?|wird|ist|sind) (?:für|in) [^,]{1,80}$", part)
+            if pending and re.search(r"\b(?:aufgehoben|beendet|widerrufen|gültig|aktiv|vorbei)\b", part):
+                pending = None
+            subject = match[0] if match and (pending or not _PREDICATE.search(part)) else ""
+            yield part
+
+
+def _clear_disputed(low: str) -> bool:
+    # A conditional ending can follow a comma. Continued activity, in contrast,
+    # belongs to its own subject, not necessarily to the hazard being withdrawn.
+    if _PARTIAL.search(low):
+        return True
+    released = False
+    for sentence in re.split(r"[.!?;]+", low):
+        if _PENDING_CLEAR.search(sentence) or (_AFTER_EVENT.search(sentence) and not _CURRENT_CLEAR.search(low)):
+            return True
+        # A fronted exception can name its subject only after a comma.
+        if (released or _DANGER_SUBJECT.search(sentence) or _CLEAR_SUBJECT.search(sentence)) and _warning_exception(sentence):
+            return True
+        sentence = _WITHDRAWN.sub(lambda m: _withdrawal(m, ""), sentence)
+        if re.search(r"\b(?:be)?l(?:ü|ue)ftungsverbote?\b", sentence) and _CONTINUES.search(sentence) and not _RELEASED.search(sentence):
+            return True
+        for part in _statements(sentence):
+            if _CLEAR_SUBJECT.search(part):
+                if _DISPUTED_CLEAR.search(part):
+                    return True
+                if re.search(r"\bnach (?:ende|abschluss)\b", part) and not re.search(
+                    r"\b(?:gibt|gegeben|erteilt|jetzt|nun|konnte)\b", part
+                ):
+                    return True
+            if _DANGER_SUBJECT.search(part):
+                if _SCOPE_LIMIT.search(part) or (_CONTINUES.search(part) and not _RELEASED.search(part)):
+                    return True
+                released = bool(_RELEASED.search(part) or re.search(rf"\b(?:{_REVOKE}|revoked|lifted)\b", part))
+            elif released:
+                # A second area may refer to the same warning without naming it again.
+                if _ELLIPSIS.fullmatch(part.strip()) or (_CONTINUATION.search(part) and not _RELEASED.search(part)):
+                    return True
+                if _OTHER_MEASURE.search(part) or _CLEAR_SUBJECT.search(part):
+                    released = False
+                elif _PREDICATE.search(part) and not re.search(r"\b(?:ist|sind) zu beachten\b", part):
+                    released = False
+    return False
+
+
+_cached_dispute = lru_cache(maxsize=256)(_clear_disputed)
+
+
+_FOREIGN_CLEAR = re.compile(
+    r"(?:l')?alerte(?: pour [^.!?]{1,60})? (?:est|a [eé]t[eé]) lev[eé]e"
+    r"|(?:de )?(?:nl-alert|waarschuwing)(?: voor [^.!?]{1,60})? (?:is )?ingetrokken"
+    r"|(?:het )?gevaar is geweken"
+    r"|(?:l')?allarme (?:[eè] )?(?:cessato|revocato)|cessato allarme"
+    r"|(?:la )?alerta (?:ha sido cancelada|ha terminado)|(?:tehlike geçti|uyarı kaldırıldı)"
+)
+
+
+def foreign_all_clear(text: str, *, conflicts_only: bool = False) -> bool:
+    """Only a complete statement can revoke an instruction."""
     low = normalized(text)
-    if re.search(r"\b(?:partiel\w*|partiellement|gedeeltelijk\w*|voorwaardelijk\w*|parzial\w*|condizion\w*)\b", low):
-        return False
-    if re.search(r"\b(?:pas|niet|non)\b.{0,70}\b(?:lev[eé]e?|ingetrokken|geweken|cessato|revocato)\b", low):
-        return False
-    if re.search(r"\b(?:lev[eé]e?|ingetrokken|geweken|cessato|revocato)\b.{0,40}\b(?:pas|niet|non)\b", low):
-        return False
-    return bool(re.search(
-        r"\balerte\b.{0,90}\b(?:est|a [eé]t[eé])\s+lev[eé]e\b|"
-        r"\b(?:nl-alert|waarschuwing)\b.{0,90}\b(?:is\s+)?ingetrokken\b|"
-        r"\bgevaar\s+is\s+geweken\b|"
-        r"\b(?:allarme\s+(?:[eè]\s+)?(?:cessato|revocato)|cessato\s+allarme)\b",
+    conflict = (_cached_dispute if len(low) <= 4096 else _clear_disputed)(low) or bool(re.search(
+        r"\b(?:partiel\w*|gedeeltelijk\w*|voorwaardelijk\w*|parzial\w*|condizion\w*|parcial\w*|kısmen)\b"
+        r"|\b(?:pas|niet|non|no)\b.{0,70}\b(?:lev[eé]e?|ingetrokken|geweken|cessato|revocato|cancelada)\b"
+        r"|\b(?:lev[eé]e?|ingetrokken|geweken|cessato|revocato)\b.{0,40}\b(?:pas|niet|non)\b"
+        r"|\b(?:lorsque|quand|zodra|als|quando|se|si|cuando)\b.{0,90}\b(?:lev[eé]e?|ingetrokken|geweken|cessato|revocato|cancelada)\b",
         low,
     ))
+    if conflicts_only:
+        return conflict
+    return not conflict and bool(_FOREIGN_CLEAR.fullmatch(low.rstrip(".!")))
 
 
 def is_probe_message(*parts: str) -> bool:
@@ -386,6 +724,228 @@ class WarningAnalysis:
 
 
 # CAP info normalization and per-block action context.
+# MoWaS CAP profile. Match complete, whitespace-separated tokens in this parameter only.
+_CLOSE_CODES = frozenset({
+    "BBK-ISC-025", "BBK-ISC-026", "BBK-ISC-027", "BBK-ISC-087", "BBK-ISC-151",
+})
+_ISC = re.compile(r"BBK-ISC-[0-9]{3}")
+_MOWAS_SOURCES = frozenset({"nina_auto_mowas", "manual_warning", "nina"})
+
+
+def _instruction_codes(record):
+    """Return canonical codes and whether any field is unresolved."""
+    params = getattr(record, "parameters", None)
+    if (getattr(record, "provider_domain", None) not in _MOWAS_SOURCES
+            or not isinstance(params, dict) or "instructionCode" not in params):
+        return frozenset(), False
+    raw = params["instructionCode"]
+    items = raw if isinstance(raw, (tuple, list)) else (raw,)
+    codes = set()
+    unresolved = not items
+    for item in items:
+        if not isinstance(item, str):
+            unresolved = True
+            continue
+        values, invalid = (_cached_codes if len(item) <= 512 else _parse_codes)(item)
+        codes.update(values)
+        unresolved |= invalid
+    return frozenset(codes), unresolved
+
+
+def _parse_codes(item):
+    tokens = item.split()
+    values = frozenset(t for t in tokens if not t.startswith("shortCode:"))
+    if not values or any(not _ISC.fullmatch(t.removeprefix("shortCode:")) for t in tokens):
+        return frozenset(), True
+    return values, any(not 1 <= int(code[-3:]) <= 154 for code in values)
+
+
+_cached_codes = lru_cache(maxsize=128)(_parse_codes)
+
+
+def instruction_code(record, *, parsed=None) -> bool | None:
+    codes, unresolved = parsed if parsed is not None else _instruction_codes(record)
+    if not _CLOSE_CODES.isdisjoint(codes):
+        return True
+    return False if unresolved else None
+
+
+def _action_fingerprints(text):
+    return frozenset(
+        sha256(match[0].encode()).hexdigest()
+        for _, _, pattern, clause in _action_matches(text)
+        for match in pattern.finditer(clause)
+    )
+
+
+_cached_fingerprints = lru_cache(maxsize=128)(_action_fingerprints)
+
+
+# A label and its own instruction code describe one protective action.
+_WINDOW_LABEL = normalized("Schließen Sie alle Fenster und Türen")
+_VENT_LABEL = normalized("Schalten Sie die Belüftung aus und schließen Sie die Fenster")
+_BBK_LABELS = {
+    _WINDOW_LABEL: "BBK-ISC-025",
+    _VENT_LABEL: "BBK-ISC-026",
+}
+_LABEL_HASH = {code: sha256(label.encode()).hexdigest() for label, code in _BBK_LABELS.items()}
+_WINDOWS_AND_DOORS = _LABEL_HASH["BBK-ISC-025"]
+_VENT_PARTS = _action_fingerprints(_VENT_LABEL)
+_VENT_SENTENCE = re.compile(
+    r"(?:^|(?<=[.!?;\n]))[^\S\n]*"
+    + r"\s+".join(map(re.escape, _VENT_LABEL.split()))
+    + r"(?=[^\S\n]*(?:[.!;\n]|$))"
+)
+
+
+def legacy_actions(values):
+    """Older pending orders stored the two parts of 026 separately."""
+    if (isinstance(values, list) and all(isinstance(s, str) for s in values)
+            and "BBK-ISC-026" in values and _VENT_PARTS.issubset(values)):
+        return sorted((set(values) - _VENT_PARTS) | {_LABEL_HASH["BBK-ISC-026"]})
+    return values
+
+
+def _legacy_local_actions(stored, previous):
+    """Old mixed CAP blocks included orders outside the local time or altitude."""
+    codes = previous & _CLOSE_CODES
+    texts = previous - codes
+    if len(previous) <= 1 or previous == {"BBK-ISC-025", _WINDOWS_AND_DOORS}:
+        return previous
+    notice = stored.get("notice")
+    confirmed = aware(stored.get("last_confirmed_at"))
+    if not confirmed or not isinstance(notice, dict) or notice.get("area_verified") is not True:
+        return set()
+    local = set()
+    verified_codes = set()
+    for proof in notice.get("close_evidence") or ():
+        if (not isinstance(proof, dict) or not isinstance(proof.get("text"), str)
+                or proof.get("action") != "keep_closed"):
+            continue
+        start, end = aware(proof.get("effective")), aware(proof.get("ends"))
+        if start and start <= confirmed and (not proof.get("ends") or end and confirmed < end):
+            hits = _action_fingerprints(proof["text"])
+            local.update(hits)
+            label = normalized(proof["text"]).rstrip(".")
+            code = _BBK_LABELS.get(label)
+            if code in codes and hits and hits <= texts:
+                verified_codes.add(code)
+    # Legacy codes have no block index. Do not assign them to a subset of the texts.
+    if texts and texts <= local and len(codes) <= 1:
+        return previous
+    return (texts & local) | verified_codes
+
+
+def _timed_local_actions(stored, previous, at, actions):
+    """Use attributable local text intervals when an old snapshot predates interval storage."""
+    notice = stored.get("notice")
+    confirmed = aware(stored.get("last_confirmed_at"))
+    if not confirmed or confirmed == at or not isinstance(notice, dict) or notice.get("area_verified") is not True:
+        return previous
+    indexed = set()
+    active = set()
+    for proof in notice.get("close_evidence") or ():
+        if not (isinstance(proof, dict) and proof.get("action") == "keep_closed"
+                and isinstance(text := proof.get("text"), str)):
+            continue
+        origin = proof.get("provenance")
+        if not (isinstance(origin, dict) and isinstance(origin.get("info_index"), int)
+                and origin.get("warning_id") == stored.get("id")
+                and origin.get("provider") == notice.get("provider")
+                and origin.get("sender") == notice.get("sender")
+                and aware(origin.get("issued_at")) == aware(notice.get("issued_at"))):
+            continue
+        start, end = aware(proof.get("effective")), aware(proof.get("ends"))
+        hits = set(_cached_fingerprints(text) if len(text) <= 4096 else _action_fingerprints(text))
+        code = _BBK_LABELS.get(normalized(text).rstrip("."))
+        if code:
+            hits.add(_LABEL_HASH[code])
+            # A legacy snapshot can predate the start of this exact order.
+            if code in previous or (code in actions and _LABEL_HASH[code] in actions):
+                hits.add(code)
+        indexed.update(hits)
+        if start and start <= at and (not proof.get("ends") or end and at < end):
+            active.update(hits)
+    return (previous - indexed) | active
+
+
+def new_actions(actions, previous):
+    """An exact BBK label contributes no additional instruction to its own code."""
+    added = actions.difference(previous)
+    for code, label in _LABEL_HASH.items():
+        if code in actions and code in previous:
+            added.discard(label)
+    return bool(added)
+
+
+def adds_protection(actions, stored, *, at=None):
+    if not actions:
+        return False
+    raw = stored.get("protection", ())
+    if not isinstance(raw, (tuple, list, set, frozenset)) or not all(isinstance(s, str) for s in raw):
+        return True
+    previous = set(raw)
+    if stored.get("kind") == "nina_danger" and stored.get("protection_local") is not True:
+        previous = _legacy_local_actions(stored, previous)
+    elif at and (periods := stored.get("protection_periods")):
+        previous = set()
+        for row in periods if isinstance(periods, list) else ():
+            if not isinstance(row, list) or len(row) != 3 or not isinstance(row[2], list):
+                continue
+            start, end = aware(row[0]), aware(row[1])
+            if ((row[0] is None or start and start <= at)
+                    and (row[1] is None or end and at < end)):
+                previous.update(value for value in row[2] if isinstance(value, str))
+    elif at and stored.get("protection_local") is True:
+        previous = _timed_local_actions(stored, previous, at, actions)
+    return new_actions(actions, previous)
+
+
+def protection_evidence(record, now=None, *, elevation=None, snapshot=False):
+    """Keep local directives and optionally their intervals for delayed CAP comparisons."""
+    evidence = set()
+    periods = {} if snapshot else None
+    for part in variants(record):
+        if getattr(part, "area_match", True) is not True:
+            continue
+        active = True
+        if now is not None:
+            effective, ends, valid = _valid_times(part)
+            active = not ((effective and effective > now) or (ends and ends <= now))
+            if not valid or (not active and periods is None):
+                continue
+            known, outside = _area_context(part, elevation, explicit_close=True)
+            if not known or outside:
+                continue
+        codes, _ = _instruction_codes(part)
+        actions = set(codes & _CLOSE_CODES)
+        for text in (getattr(part, "instruction", ""), *getattr(part, "instruction_extras", ())):
+            if text:
+                if "BBK-ISC-026" in codes:
+                    # Keep wraps in other directives for the regular clause parser.
+                    sentences = unicodedata.normalize("NFKC", _LINE_BREAK.sub("\n", unescape(text))).casefold()
+                    remainder, count = _VENT_SENTENCE.subn("", sentences)
+                    if count:
+                        actions.add(_LABEL_HASH["BBK-ISC-026"])
+                        text = remainder
+                compute = _cached_fingerprints if len(text) <= 4096 else _action_fingerprints
+                actions.update(compute(text))
+        if periods is not None and now is not None and actions:
+            periods.setdefault((effective, ends), set()).update(actions)
+        if active:
+            evidence.update(actions)
+    if periods is None:
+        return sorted(evidence)
+    result = {"protection": sorted(evidence)}
+    issued = aware(getattr(record, "issued_at", None))
+    if len(periods) > 1 or any(start and issued and start > issued for start, _ in periods):
+        result["protection_periods"] = [
+            [start.isoformat() if start else None, end.isoformat() if end else None, sorted(values)]
+            for (start, end), values in periods.items()
+        ]
+    return result
+
+
 def pairs(rows: Any) -> dict[str, Any]:
     if isinstance(rows, dict):
         if "valueName" not in rows:
@@ -432,21 +992,35 @@ class CAPInfo:
         times = {key: aware(value) for key, value in raw_times.items()}
         instruction = str(data.get("instruction") or "")
         parameters = pairs(data.get("parameter", data.get("parameters")))
-        if not instruction:
-            instruction = " ".join(str(value) for key in ("instructionText", "recommendedActions", "recommended_actions")
-                                   for value in (parameters.get(key) if isinstance(parameters.get(key), list)
-                                                 else [parameters.get(key)]) if value)
+        if "instructionCode" in data and "instructionCode" not in parameters:
+            parameters["instructionCode"] = data["instructionCode"]
+        # MoWaS often repeats the custom instruction in the rendered CAP text.
+        extras = {}
+        if parameters and (not instruction or getattr(envelope, "provider_domain", None) in _MOWAS_SOURCES):
+            for key in ("instructionText", "recommendedActions", "recommended_actions"):
+                raw = parameters.get(key)
+                for value in raw if isinstance(raw, (list, tuple)) else (raw,):
+                    if isinstance(value, str) and (line := value.strip()):
+                        extras[line] = None
+        supplement = ". ".join(line for line in extras if line not in instruction)
+        areas = data.get("area")
+        if isinstance(areas, list) and len(areas) == 1:
+            areas = areas[0]
+        area_label = areas.get("areaDesc") if isinstance(areas, dict) else data.get("affected_areas")
         # Only envelope identity/transport metadata is shared across info blocks.
         return SimpleNamespace(
             **{key: getattr(envelope, key, None) for key in
                ("warning_id", "provider_domain", "category", "sender", "issued_at", "evidence_at", "msg_type", "references")},
             **{key: str(data.get(key) or "") for key in ("headline", "description", "event")},
-            instruction=instruction, severity=str(data.get("severity") or "unknown"),
+            instruction=". ".join(filter(None, (instruction, supplement))),
+            additional_instruction=supplement, instruction_extras=tuple(extras),
+            severity=str(data.get("severity") or "unknown"),
+            response_types=data.get("responseType", ()) or (),
             parameters=parameters, event_codes=pairs(data.get("eventCode", data.get("event_codes"))),
             language=self.language, info_index=self.index, info_blocks=(),
             area_altitude=self.altitude, area_ceiling=self.ceiling,
             area_restriction_unknown=self.area_uncertain or self.area_match is None,
-            area_match=self.area_match,
+            area_match=self.area_match, area_label=area_label,
             timing_uncertain=any(raw_times[key] not in (None, "") and times[key] is None for key in times),
             **times,
         )
@@ -566,6 +1140,59 @@ def info_area_element(block):
     return root
 
 
+def shared_mowas_order(blocks, envelope):
+    """Only inherit a verified GeoJSON hit for equivalent, unpartitioned CAP orders."""
+    if len(blocks) < 2 or envelope.provider_domain != "nina_auto_mowas":
+        return False
+    first = None
+    selectors = {}
+    confirmed = 0
+    for block in blocks:
+        area = block.data.get("area")
+        if isinstance(area, list) and len(area) == 1:
+            area = area[0]
+        if (not isinstance(area, dict) or not isinstance(area.get("areaDesc"), str)
+                or not area["areaDesc"].strip() or block.area_uncertain
+                or area.keys() - {"areaDesc", "polygon", "circle", "geocode"}
+                or any(area.get(k, []) != [] for k in ("polygon", "circle", "geocode"))):
+            return False
+        variant = block.to_record(envelope)
+        codes, invalid = _instruction_codes(variant)
+        if any(str(key).casefold().startswith(("exclude", "exclusion", "ausnahme"))
+               for key in variant.parameters):
+            return False
+        if invalid or not _valid_times(variant)[2]:
+            return False
+        # A shared supplement repeated across translations is only one source.
+        main = block.data.get("instruction")
+        if not _CLOSE_CODES.isdisjoint(codes) or (
+            isinstance(main, str) and has_foreign_close_order(main, include_german=True)
+        ):
+            confirmed += 1
+        elif base_language(variant.language) in _ACTION_LANGUAGES or not variant.instruction:
+            return False
+        # MoWaS may publish grid selectors only in the primary language.
+        for key in ("PHGEM", "GRID", "ZGEM"):
+            if key in variant.parameters:
+                value = variant.parameters[key]
+                if not isinstance(value, str) or not value.strip() or selectors.setdefault(key, value) != value:
+                    return False
+        name = unicodedata.normalize("NFC", " ".join(area["areaDesc"].split()))
+        regions = variant.parameters.get("warnVerwaltungsbereiche")
+        if regions is not None:
+            if not isinstance(regions, str):
+                return False
+            regions = tuple(item.strip() for item in regions.split(","))
+            if not all(re.fullmatch(r"[0-9]{12}", item) for item in regions):
+                return False
+        signature = (name, variant.effective, variant.onset, variant.expires,
+                     variant.event_end, variant.response_types, regions)
+        if first is not None and signature != first:
+            return False
+        first = signature
+    return confirmed >= 2
+
+
 def geographic_signature(block):
     """Compare typed footprints across translations, never translated names."""
     areas = block.data.get("area", [])
@@ -591,6 +1218,15 @@ def geographic_signature(block):
 def action_context(record, evaluate, now, *, elevation=None):
     """Evaluate protective actions per info; an unknown translation is no clear."""
     if str(getattr(record, "msg_type", "")).casefold() == "cancel":
+        candidates = variants(record)
+        if not candidates:
+            return "none", frozenset(), True
+        for variant in candidates:
+            effective, ends, valid = _valid_times(variant)
+            onset = aware(getattr(variant, "onset", None))
+            if (not valid or effective and effective > now or ends and ends <= now
+                    or onset and onset > now):
+                return "none", frozenset(), True
         return "clear", frozenset(), False
     statuses, closes = [], set()
     uncertain = False
@@ -598,27 +1234,35 @@ def action_context(record, evaluate, now, *, elevation=None):
         effective, ends, valid = _valid_times(variant)
         if ends is not None and ends <= now:
             continue
-        status = evaluate(variant.headline, " ".join((variant.event, variant.description)),
-                          variant.instruction, variant.msg_type)
+        parsed = _instruction_codes(variant)
+        coded = instruction_code(variant, parsed=parsed)
+        status, ambiguous = evaluate(
+            variant.headline, variant.description, variant.instruction, variant.msg_type,
+            event=variant.event, cap=variant, coded=coded, now=now,
+        )
         text = " ".join((variant.headline, variant.event, variant.description, variant.instruction))
-        language = str(getattr(variant, "language", "") or "")
-        pack, mismatch, unsupported = select(language, text)
-        if status == "danger":
-            # evaluate() has already proved an original protective command.
-            # Metadata disagreement is evidence of uncertainty, not a veto.
-            uncertain |= mismatch or unsupported
-        elif status == "clear" and (pack is None or language and base_language(language) not in capabilities()):
-            uncertain = True
-            continue
         known, outside = _area_context(variant, elevation, explicit_close=status == "danger")
         if outside:
             continue
         if not known or not valid or getattr(variant, "area_match", True) is None:
             uncertain = True
             continue
+        uncertain |= ambiguous or (parsed[1] and status != "clear")
+        structured_clear = (status == "clear" and not text.strip()
+                            and getattr(variant, "provider_domain", None) in _MOWAS_SOURCES)
+        if not coded and not structured_clear:
+            pack, mismatch, unsupported = select(str(getattr(variant, "language", "") or ""), text)
+            if status == "clear" and (pack is None or mismatch or unsupported):
+                uncertain = True
+                continue
+            uncertain |= status == "danger" and (mismatch or unsupported)
+            uncertain |= status == "none" and (unsupported or mismatch or coded is False)
         if status == "danger":
             closes.add(getattr(variant, "info_index", 0))
-        if effective is not None and effective > now:
+        # A future event start does not delay a protective order. A withdrawal
+        # naming a future start cannot safely end the current protection yet.
+        onset = aware(getattr(variant, "onset", None))
+        if (effective is not None and effective > now) or (status == "clear" and onset and onset > now):
             uncertain |= status in {"danger", "clear"}
             continue
         statuses.append(status)
@@ -2031,11 +2675,14 @@ class WarningTextGrammar:
         return [plain_text(part) for part in parts if plain_text(part)]
 
     def _gust_text(self, clause: str, match) -> str:
+        end = match.end()
+        if "[" in match[0] and (closing := re.match(r"\s*\]", clause[end:])):
+            end += closing.end()
         comparison = self._SPEED_COMPARISON.search(clause[:match.start()])
         if comparison:
-            return clause[comparison.start():match.end()].strip()
+            return clause[comparison.start():end].strip()
         sign = re.search(r"(?:<=|>=|[<>≤≥])\s*$", clause[:match.start()])
-        return (sign.group(0).strip() if sign else "") + match.group(0)
+        return (sign.group(0).strip() if sign else "") + clause[match.start():end]
 
     def _wind_statements(self, sentence: str, *, header=False, unbound: list[str] | None = None, subjects=None) -> list[str]:
         """Associate each coordinated value with its own subject and modifiers.
@@ -2149,13 +2796,8 @@ class WarningTextGrammar:
                     statements[-1] += f" {part}"
             elif (statements and inherited and (relative_on_wind or not self._WIND_REFERENCE.match(part))
                   and self._PREDICATE.match(self._predicate_text(part).lstrip(" ,:"))):
-                # Only a directly linked forecast predicate completes the claim.
-                # "Schäden sind nicht auszuschließen" and "lightning is not
-                # expected" have their own subjects and are left independent;
-                # a relative clause with its own object also leaves the main
-                # forecast predicate available ("gusts, which cause damage, are
-                # excluded"). A wind relative such as "which are not expected"
-                # matches the same predicate grammar and stays attached.
+                # Bind negation to the subject of the forecast. A clause about damage or
+                # lightning has its own subject, even when it follows a wind warning.
                 statements[-1] += f" {part}"
             elif not inherited:
                 # A comma-separated independent subject cannot become a prefix of
@@ -2520,6 +3162,24 @@ def _bind_parameter_context(item, description, unbound_contexts):
     return [item]
 
 
+def _mowas_headline(title, record, parser):
+    """A repeated CAP area label is not an additional subregion."""
+    label = plain_text(getattr(record, "area_label", ""))
+    if not label or not title.endswith(" - " + label):
+        return title
+    if (parser._ONLY_LOCATION.search(label) or parser._region_exclusions(label)
+            or parser._ALTITUDE.search(label) or parser._LOCAL_AREA.search(label)
+            or parser._EXPOSED.search(label)):
+        return title
+    subject = title.removesuffix(" - " + label)
+    # A cause can repeat the incident site before the affected-area suffix.
+    site = label.partition(",")[0].strip()
+    cause = re.search(r"\bdurch \w+( in ([A-ZÄÖÜ][\w-]*(?: (?:-|[A-ZÄÖÜ][\w-]*))*))$", subject)
+    if cause and site and (cause[2] == site or cause[2].endswith(" " + site)):
+        return subject[:cause.start(1)]
+    return subject
+
+
 # One typed extraction result for the safety policy.
 def _area_context(record, elevation, *, explicit_close=False):
     parser = _header_grammar()
@@ -2527,6 +3187,8 @@ def _area_context(record, elevation, *, explicit_close=False):
     titles = [plain_text(getattr(record, key, "")) for key in ("headline", "event")]
     if not explicit_close:
         titles = [parser._wind_header_context(title) for title in titles]
+    elif str(getattr(record, "warning_id", "")).startswith("mow."):
+        titles[0] = _mowas_headline(titles[0], record, parser)
     if not all(parser._header_applies(title, elevation) for title in titles
                if title and not parser._header_has_denial(title)):
         known = False

@@ -126,20 +126,32 @@ def _device_class(state: State | None) -> str:
     return str(value or "").strip().lower()
 
 
+def compatible_gas(state, pollutant: str) -> bool:
+    """An explicit substance takes precedence over shared concentration units."""
+    if pollutant == "co2":
+        # Unclassified legacy sensors remain usable unless metadata contradicts ppm.
+        attrs = getattr(state, "attributes", {}) or {}
+        kind = str(attrs.get("device_class") or "").strip().lower()
+        unit = _normalized_unit(attrs.get("unit_of_measurement"))
+        return kind in ("", "carbon_dioxide", "co2") and unit in ("", "ppm")
+    actual = _device_class(state)
+    gases = {"carbon_dioxide": "co2", "carbon_monoxide": "co", "ozone": "o3",
+             "nitrogen_dioxide": "no2", "nitrogen_monoxide": "no",
+             "sulphur_dioxide": "so2", "volatile_organic_compounds": "voc",
+             "volatile_organic_compounds_parts": "voc", "pm25": "pm25", "pm10": "pm10",
+             "pm1": "pm1", "pm4": "pm4", "formaldehyde": "formaldehyde"}
+    if pollutant == "formaldehyde" and actual == "volatile_organic_compounds":
+        return True
+    return actual not in gases or gases[actual] == pollutant
+
+
 def pollutant_reading(
     hass: HomeAssistant,
     entity_id: str | None,
     *,
     pollutant: str,
 ) -> AirReading:
-    """Read VOC/NO₂/O₃ without crossing physical/index measurement scales.
-
-    The sensor's unit is authoritative. Safe unit conversions are performed
-    only within the same physical dimension (mg/m³ -> µg/m³ and ppm -> ppb).
-    Unitless numeric values are treated as vendor indices unless the entity's
-    device_class explicitly says it should be a physical concentration. In that
-    malformed case the value is rejected rather than guessed.
-    """
+    """Keep VOC, NO₂ and O₃ concentrations, mixing ratios and indices separate."""
     if pollutant not in {"voc", "no2", "o3"}:
         raise ValueError(f"Unsupported pollutant: {pollutant}")
     raw = state_number(hass, entity_id, minimum=0.0, maximum=5_000_000.0)
@@ -149,6 +161,8 @@ def pollutant_reading(
     unit = _normalized_unit(raw.unit)
     device_class = _device_class(state)
 
+    if not compatible_gas(state, pollutant):
+        return AirReading(source=entity_id)
     if unit in PHYSICAL_MASS_UNITS:
         value = raw.value * 1000.0 if unit == "mg/m3" else raw.value
         if not 0.0 <= value <= 50000.0:
@@ -187,7 +201,9 @@ def pollutant_reading(
         measurement_type="index", pollutant_key=f"{pollutant}_index",
     )
 
-def concentration_ugm3(hass: HomeAssistant, entity_id: str | None) -> AirReading:
+def concentration_ugm3(hass: HomeAssistant, entity_id: str | None, *, kind=None) -> AirReading:
+    if entity_id and kind and not compatible_gas(hass.states.get(entity_id), kind):
+        return AirReading(source=entity_id)
     raw = state_number(hass, entity_id, minimum=0.0, maximum=5_000_000.0)
     if raw.value is None:
         return raw
@@ -204,6 +220,8 @@ def concentration_ugm3(hass: HomeAssistant, entity_id: str | None) -> AirReading
 
 
 def formaldehyde_mgm3(hass: HomeAssistant, entity_id: str | None) -> AirReading:
+    if entity_id and not compatible_gas(hass.states.get(entity_id), "formaldehyde"):
+        return AirReading(source=entity_id)
     raw = state_number(hass, entity_id, minimum=0.0, maximum=5_000_000.0)
     if raw.value is None:
         return raw

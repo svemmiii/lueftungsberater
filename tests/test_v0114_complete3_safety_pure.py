@@ -1,4 +1,4 @@
-"""COMPLETE(3): source identity + fresh-evidence safety regressions without HA."""
+"""source identity + fresh-evidence safety regressions without HA."""
 from __future__ import annotations
 
 import ast
@@ -214,7 +214,7 @@ def test_fresh_nina_dashboard_confirms_cached_detail_without_faking_new_cap_sent
         "regional_job": lambda _hass, fn: fn,  # no optional store in this standalone AST harness
         "_get_json": get_json,
         "_fresh": lambda ts, max_age, now: 0 <= (now - ts).total_seconds() < max_age.total_seconds(),
-        "_geojson_contains_point": lambda *_: True,
+        "_nina_contains": lambda *_: True,
         "_safety_location_key": lambda kind, loc: BASE,
     })
     state = SimpleNamespace(nina_cache={})

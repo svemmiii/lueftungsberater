@@ -460,7 +460,7 @@ def _visible_segment(
     interval_end: datetime,
 ) -> _SegmentChoice | None:
     start = segment[0].item["datetime"]
-    end = min(segment[-1].item["datetime"] + timedelta(hours=1), interval_end)
+    end = min(_timeline(segment[-1].item["datetime"]) + timedelta(hours=1), _timeline(interval_end))
     if _timeline(end) - _timeline(start) < NIGHT_MIN_LONG_WINDOW:
         return None
     return _SegmentChoice(reason=reason, points=segment, start=start, end=end)
@@ -482,6 +482,48 @@ def _points_before(
         if _timeline(item.item["datetime"]) < _timeline(end)
     ]
 
+
+
+def checked_night_advice(
+    advice, *, held, recommendation, weather_reason, air_quality,
+    indoor, outdoor, target=None, thermal_need=False, humidity_need=False,
+    rain_now=False,
+):
+    """Check current conditions without deleting the saved plan."""
+    if advice.status not in {"now", "later", "conditional", "short_only"}:
+        return advice
+    if not held and advice.reason_key in {"night_later", "night_later_conditional"}:
+        return advice
+    if (held and advice.status != "short_only"
+            and (recommendation not in _LIVE_CLOSE or recommendation == "can_close")):
+        if rain_now or recommendation == "short_observation":
+            return NightAdvice("not_recommended", "night_not_recommended")
+        if indoor is not None and outdoor is not None:
+            if outdoor > indoor and thermal_need:
+                return NightAdvice("not_recommended", "night_current_warm")
+            if target is not None and not _long_temperature_ok(
+                outdoor_temp=outdoor, indoor_temp=indoor, target_temp=target,
+                thermal_need=thermal_need, humidity_need=humidity_need,
+            ):
+                return NightAdvice("not_recommended", "night_not_recommended")
+    if recommendation not in _LIVE_CLOSE:
+        return advice
+    if weather_reason == "weather_thunderstorm_danger":
+        key = "night_current_storm"
+    elif weather_reason in {"weather_wind_caution", "weather_wind_danger"}:
+        key = "night_current_wind"
+    elif air_quality == "very_poor":
+        key = "night_air_too_bad"
+    elif outdoor is not None and indoor is not None and outdoor > indoor:
+        key = "night_current_warm"
+    elif (recommendation == "can_close" and advice.reason_key == "night_now"
+          and not weather_reason and advice.reason_args.get("end_time")
+          and indoor is not None and outdoor is not None
+          and 0 < indoor - outdoor <= NIGHT_MAX_TEMP_DELTA):
+        return NightAdvice("now", "night_optional_end", advice.reason_args)
+    else:
+        key = "night_not_recommended"
+    return NightAdvice("not_recommended", key)
 
 
 def _live_opening_state(recommendation_key: str | None) -> tuple[bool, bool, bool]:
@@ -564,12 +606,10 @@ def evaluate_night_ventilation(
         return NightAdvice()
     if indoor_temp is None or indoor_humidity is None or target_temp is None:
         return NightAdvice()
-    if not hourly_forecast:
-        return NightAdvice()
 
     _, interval_end = interval
     raw_points: list[dict[str, Any]] = []
-    for raw in hourly_forecast:
+    for raw in hourly_forecast or ():
         stamp = raw.get("datetime")
         temp = raw.get("temperature")
         if not isinstance(stamp, datetime) or temp is None:
@@ -578,12 +618,10 @@ def evaluate_night_ventilation(
             number = float(temp)
         except (TypeError, ValueError):
             continue
-        if _timeline(now) <= _timeline(stamp) <= _timeline(interval_end + NIGHT_FORECAST_BUFFER):
+        if _timeline(now) <= _timeline(stamp) <= _timeline(interval_end) + NIGHT_FORECAST_BUFFER:
             item = dict(raw)
             item["temperature"] = number
             raw_points.append(item)
-    if len(raw_points) < 2:
-        return NightAdvice()
 
     thermal_need = night_temperature_need(
         indoor_temp=indoor_temp,
@@ -690,6 +728,7 @@ def evaluate_night_ventilation(
     ]
 
     common_args: dict[str, Any] = {
+        "requested_night_end_time": interval_end.isoformat(),
         "indoor_temp": indoor_temp,
         "outdoor_temp": outdoor_temp,
         "target_temp": target_temp,
@@ -745,6 +784,9 @@ def evaluate_night_ventilation(
             dict(common_args),
             safety_block=True,
         )
+
+    if len(raw_points) < 2:
+        return NightAdvice()
 
     if not segment_choices:
         visible_temperatures = [item.temperature for item in planned_assessments]
@@ -844,7 +886,7 @@ def evaluate_night_ventilation(
     starts_now = (
         current_reason_long
         and not live_restrictive
-        and _timeline(forecast_start_time) <= _timeline(now + timedelta(minutes=90))
+        and _timeline(forecast_start_time) <= _timeline(now) + timedelta(minutes=90)
         and continuous_to_segment
     )
     # If runtime supplied the live card, require it to agree that opening is at

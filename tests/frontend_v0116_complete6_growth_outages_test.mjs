@@ -75,4 +75,4 @@ const denseHtml=c._outagePaths(many,m,axis,n=>n/40000000*390,p=>p*300,'#3388dd',
 const elapsed=performance.now()-time;
 assert.ok(elapsed<3000,`40k outage transitions should render promptly: ${elapsed.toFixed(0)}ms`);
 assert.ok(denseHtml.length<400000,'40k transitions should not create megabytes of SVG for a 390px chart');
-console.log('PASS COMPLETE6: one growing time axis, late sensor joins, orange hold/recovery and cursor truth; dense outages '+elapsed.toFixed(1)+'ms');
+console.log('PASS one growing time axis, late sensor joins, orange hold/recovery and cursor truth; dense outages '+elapsed.toFixed(1)+'ms');

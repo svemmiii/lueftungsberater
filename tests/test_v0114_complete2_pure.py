@@ -1,4 +1,4 @@
-"""COMPLETE(2): CAP identity, partial clears and dryness ordering without HA."""
+"""CAP identity, partial clears and dryness ordering without HA."""
 from __future__ import annotations
 
 import ast
@@ -46,7 +46,7 @@ def _provider():
     }
     from integration_modules import pure_module
     policy = pure_module("warning_policy")
-    names.add("_apply_manual_official_notice")
+    names.update({"_apply_manual_official_notice", "_wind_rank", "_wind_reason", "_live_nina_gust"})
     return _extract("providers.py", names, {
         "assess_official_warning": policy.assess_official_warning,
         "aware": policy.aware,
@@ -56,6 +56,7 @@ def _provider():
         "foreign_all_clear": language.foreign_all_clear,
         "has_foreign_close_order": language.has_foreign_close_order,
         "_cap_action_context": policy._warnings.action_context,
+        "protection_evidence": policy._warnings.protection_evidence,
         "_cap_json_infos": policy._warnings.json_infos,
         "dt_util": SimpleNamespace(utcnow=lambda: datetime.now(timezone.utc)),
         "CONF_SHOW_GENERAL_WARNINGS": "show_general_warnings",

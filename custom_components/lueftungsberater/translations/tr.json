@@ -41,7 +41,7 @@
           "show_general_warnings": "Genel uyarıları da göster"
         },
         "data_description": {
-          "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: 🟢 şu anda işlem gerekmez · 🟡 takip et · 🟠 havalandırmak faydalı · 🔴 şimdi havalandır. Havalandırma göstergesi: 🟢 uygun zaman · 🟡 yalnızca kısmen uygun · 🟠/🔴 kapalı tutmak daha iyi. Kesin koruma talimatları her zaman 🔒 olarak gösterilir.",
+          "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: Yeşil şu anda işlem gerekmez · Sarı takip et · Turuncu havalandırmak faydalı · Kırmızı şimdi havalandır. Havalandırma göstergesi: Yeşil uygun zaman · Sarı yalnızca kısmen uygun · Turuncu/Kırmızı kapalı tutmak daha iyi. Kesin koruma talimatları her zaman kilit simgesi olarak gösterilir.",
           "outdoor_co2": "İsteğe bağlı kişisel dış ortam CO₂ sensörü. Değer makulse, bulunduğun yerdeki havayı doğrudan temsil eder.",
           "location_tracker": "Boş bırakılırsa Home Assistant ev konumu kullanılır. Alternatif olarak bir Home Assistant bölgesi (ör. zone.home) veya karavan/tekne için GPS koordinatlı bir device_tracker seçilebilir. Otomatik hava durumu ve uyarı sağlayıcıları etkin konumu takip eder; kısa GPS kesintilerinde son geçerli mobil konum geçici olarak korunur.",
           "weather_source_mode": "Konuma göre otomatik. Kendi Home Assistant hava durumu örneği.",
@@ -50,7 +50,7 @@
         },
         "sections": {
           "general": {
-            "name": "🎛️ Temel ayarlar",
+            "name": "Temel ayarlar",
             "description": "Hava durumu, uyarılar ve asistanın nasıl gösterileceği.",
             "data": {
               "weather_entity": "Kendi hava durumu varlığı (manuel kaynak için)",
@@ -61,14 +61,14 @@
               "warning_source_mode": "Uyarı kaynağı"
             },
             "data_description": {
-              "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: 🟢 şu anda işlem gerekmez · 🟡 takip et · 🟠 havalandırmak faydalı · 🔴 şimdi havalandır. Havalandırma göstergesi: 🟢 uygun zaman · 🟡 yalnızca kısmen uygun · 🟠/🔴 kapalı tutmak daha iyi. Kesin koruma talimatları her zaman 🔒 olarak gösterilir.",
+              "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: Yeşil şu anda işlem gerekmez · Sarı takip et · Turuncu havalandırmak faydalı · Kırmızı şimdi havalandır. Havalandırma göstergesi: Yeşil uygun zaman · Sarı yalnızca kısmen uygun · Turuncu/Kırmızı kapalı tutmak daha iyi. Kesin koruma talimatları her zaman kilit simgesi olarak gösterilir.",
               "location_tracker": "Boş bırakılırsa Home Assistant ev konumu kullanılır. Alternatif olarak bir Home Assistant bölgesi (ör. zone.home) veya karavan/tekne için GPS koordinatlı bir device_tracker seçilebilir. Otomatik hava durumu ve uyarı sağlayıcıları etkin konumu takip eder; kısa GPS kesintilerinde son geçerli mobil konum geçici olarak korunur.",
               "weather_source_mode": "Konuma göre otomatik. Kendi Home Assistant hava durumu örneği.",
               "warning_source_mode": "Konuma göre otomatik. Yalnızca kendi Home Assistant uyarı örneği. Otomatik + kendi uyarı örneği."
             }
           },
           "outdoor": {
-            "name": "🌤️ Yerel dış istasyon",
+            "name": "Yerel dış istasyon",
             "description": "İsteğe bağlı. Taze ve makul yerel ölçümler her değer için önceliklidir; eksik değerlerde hava/hava kalitesi sağlayıcısına geri dönülür.",
             "data": {
               "outdoor_temperature": "Dış sıcaklığı geçersiz kıl",
@@ -88,7 +88,7 @@
             }
           },
           "notifications": {
-            "name": "🔔 Bildirimler",
+            "name": "Bildirimler",
             "description": "Danışmanın hangi hedefe ve hangi durumlarda kısa bir bildirim gönderebileceğini seç.",
             "data": {
               "notify_target": "Bildirim hedefi (isteğe bağlı)",
@@ -147,14 +147,14 @@
           "show_general_warnings": "Genel uyarıları da göster"
         },
         "data_description": {
-          "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: 🟢 şu anda işlem gerekmez · 🟡 takip et · 🟠 havalandırmak faydalı · 🔴 şimdi havalandır. Havalandırma göstergesi: 🟢 uygun zaman · 🟡 yalnızca kısmen uygun · 🟠/🔴 kapalı tutmak daha iyi. Kesin koruma talimatları her zaman 🔒 olarak gösterilir.",
+          "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: Yeşil şu anda işlem gerekmez · Sarı takip et · Turuncu havalandırmak faydalı · Kırmızı şimdi havalandır. Havalandırma göstergesi: Yeşil uygun zaman · Sarı yalnızca kısmen uygun · Turuncu/Kırmızı kapalı tutmak daha iyi. Kesin koruma talimatları her zaman kilit simgesi olarak gösterilir.",
           "outdoor_co2": "İsteğe bağlı kişisel dış ortam CO₂ sensörü. Değer makulse, bulunduğun yerdeki havayı doğrudan temsil eder.",
           "location_tracker": "Boş bırakılırsa Home Assistant ev konumu kullanılır. Alternatif olarak bir Home Assistant bölgesi (ör. zone.home) veya karavan/tekne için GPS koordinatlı bir device_tracker seçilebilir. Otomatik hava durumu ve uyarı sağlayıcıları etkin konumu takip eder; kısa GPS kesintilerinde son geçerli mobil konum geçici olarak korunur.",
           "show_general_warnings": "Yalnızca bilgi amaçlıdır; pencere kilitlerini veya havalandırmayı etkilemez."
         },
         "sections": {
           "general": {
-            "name": "🎛️ Temel ayarlar",
+            "name": "Temel ayarlar",
             "description": "Hava durumu, uyarılar ve asistanın nasıl gösterileceği.",
             "data": {
               "weather_entity": "Hava durumu hizmeti",
@@ -165,14 +165,14 @@
               "warning_source_mode": "Uyarı kaynağı"
             },
             "data_description": {
-              "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: 🟢 şu anda işlem gerekmez · 🟡 takip et · 🟠 havalandırmak faydalı · 🔴 şimdi havalandır. Havalandırma göstergesi: 🟢 uygun zaman · 🟡 yalnızca kısmen uygun · 🟠/🔴 kapalı tutmak daha iyi. Kesin koruma talimatları her zaman 🔒 olarak gösterilir.",
+              "display_mode": "Her iki görünüm de aynı genel değerlendirmeyi kullanır. Havalandırma ihtiyacı: Yeşil şu anda işlem gerekmez · Sarı takip et · Turuncu havalandırmak faydalı · Kırmızı şimdi havalandır. Havalandırma göstergesi: Yeşil uygun zaman · Sarı yalnızca kısmen uygun · Turuncu/Kırmızı kapalı tutmak daha iyi. Kesin koruma talimatları her zaman kilit simgesi olarak gösterilir.",
               "location_tracker": "Boş bırakılırsa Home Assistant ev konumu kullanılır. Alternatif olarak bir Home Assistant bölgesi (ör. zone.home) veya karavan/tekne için GPS koordinatlı bir device_tracker seçilebilir. Otomatik hava durumu ve uyarı sağlayıcıları etkin konumu takip eder; kısa GPS kesintilerinde son geçerli mobil konum geçici olarak korunur.",
               "weather_source_mode": "Konuma göre otomatik. Kendi Home Assistant hava durumu örneği.",
               "warning_source_mode": "Konuma göre otomatik. Yalnızca kendi Home Assistant uyarı örneği. Otomatik + kendi uyarı örneği."
             }
           },
           "outdoor": {
-            "name": "🌤️ Yerel dış istasyon",
+            "name": "Yerel dış istasyon",
             "description": "İsteğe bağlı. Taze ve makul yerel ölçümler her değer için önceliklidir; eksik değerlerde hava/hava kalitesi sağlayıcısına geri dönülür.",
             "data": {
               "outdoor_temperature": "Dış sıcaklığı geçersiz kıl",
@@ -192,11 +192,12 @@
             }
           },
           "notifications": {
-            "name": "🔔 Bildirimler",
+            "name": "Bildirimler",
             "description": "Danışmanın hangi hedefe ve hangi durumlarda kısa bir bildirim gönderebileceğini seç.",
             "data": {
               "notify_target": "Bildirim hedefi (isteğe bağlı)",
-              "notify_triggers": "Şu durumlarda bildir (isteğe bağlı)"
+              "notify_triggers": "Şu durumlarda bildir (isteğe bağlı)",
+              "prepare_test": "Kayıtlı hedef için test hazırla"
             }
           },
           "advanced_warnings": {
@@ -235,6 +236,26 @@
         "data": {
           "remote_access_token": "Yeni Long-Lived Access Token"
         }
+      },
+      "notification_test": {
+        "title": "Test bildirimi",
+        "description": "Test iletisi {target} hedefine gönderilir. Form değişiklikleri kaydedilmez.",
+        "menu_options": {
+          "send_notification_test": "Test bildirimi gönder",
+          "back_to_notifications": "Ayarlara dön"
+        }
+      },
+      "test_accepted": {
+        "title": "Home Assistant isteği kabul etti.",
+        "menu_options": {
+          "back_to_notifications": "Ayarlara dön"
+        }
+      },
+      "test_failed": {
+        "title": "Gönderilemedi. Kayıtlı hedefi kontrol edin.",
+        "menu_options": {
+          "back_to_notifications": "Ayarlara dön"
+        }
       }
     },
     "error": {
@@ -245,6 +266,7 @@
       "admin_required": "Bu uzak bağlantıda kullanılan Home Assistant kullanıcısının yönetici olması gerekir.",
       "duplicate_remote": "Bu Tailscale hedefi zaten uzak bağlantı olarak yapılandırılmış.",
       "manual_weather_required": "Manuel hava durumu seçildiğinde bir weather.* varlığı seçilmelidir.",
+      "wrong_gas": "Sensörün cihaz sınıfı seçilen kirleticiyle eşleşmiyor.",
       "warning_source_missing": "Daha önce seçilen uyarı kaynağı artık kullanılamıyor. Yüklü bir uyarı entegrasyonu seçin veya otomatik seçime geçin.",
       "manual_warning_required": "Manuel/ek uyarılar seçildiğinde bir uyarı örneği seçilmelidir."
     },
@@ -276,10 +298,10 @@
             "co2_entity": "CO₂ (isteğe bağlı)",
             "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
             "climate_entity": "Hedef sıcaklık için climate entity (isteğe bağlı)",
-            "target_temperature": "🌡️ Yedek hedef sıcaklık",
+            "target_temperature": "Yedek hedef sıcaklık",
             "surface_temperature": "Nem koruması için soğuk / kritik yüzey sıcaklığı (isteğe bağlı)",
-            "night_advice_start_time": "🌙 Gece önerisini şu saatten sonra göster",
-            "night_advice_end_time": "🌙 Gece önerisini şu saate kadar göster",
+            "night_advice_start_time": "Gece önerisini şu saatten sonra göster",
+            "night_advice_end_time": "Gece önerisini şu saate kadar göster",
             "remote_share": "Bu odanın uzaktan sorgulanmasına izin ver",
             "room_notify_triggers": "Bu oda için bildir",
             "area_id": "Home Assistant alanı (isteğe bağlı)",
@@ -300,24 +322,24 @@
           },
           "sections": {
             "room_climate": {
-              "name": "🌡️ Oda iklimi",
+              "name": "Oda iklimi",
               "description": "Oda sıcaklığı ve nemi için mevcut Home Assistant sensörlerini seçin.",
               "data": {
                 "indoor_temperature": "İç sıcaklık",
                 "indoor_humidity": "İç nem",
                 "climate_entity": "Hedef sıcaklık için climate entity (isteğe bağlı)",
-                "target_temperature": "🌡️ Yedek hedef sıcaklık"
+                "target_temperature": "Yedek hedef sıcaklık"
               },
               "data_description": {
                 "target_temperature": "Climate entity üzerinden uygun bir hedef sıcaklık alınamıyorsa kullanılır."
               }
             },
             "room_night": {
-              "name": "🌙 Gece havalandırması",
+              "name": "Gece havalandırması",
               "description": "Ek gece önerisinin hangi zaman aralığında gösterilebileceğini seç.",
               "data": {
-                "night_advice_start_time": "🌙 Gece önerisini şu saatten sonra göster",
-                "night_advice_end_time": "🌙 Gece önerisini şu saate kadar göster"
+                "night_advice_start_time": "Gece önerisini şu saatten sonra göster",
+                "night_advice_end_time": "Gece önerisini şu saate kadar göster"
               },
               "data_description": {
                 "night_advice_start_time": "Bu saatten itibaren asistan gece önerisi gösterebilir. 22:00 yalnızca “bu saatten sonra kontrol et” demektir; “bu saatte pencereyi aç” anlamına gelmez.",
@@ -325,7 +347,7 @@
               }
             },
             "room_sensors": {
-              "name": "🧪 Ek sensörler",
+              "name": "Ek sensörler",
               "description": "İsteğe bağlı. CO₂, yüzey sıcaklığı, PM2.5/PM10, VOC/NO₂ (indeks veya ham değer) ve formaldehit iç hava değerlendirmesini genişletebilir. Eksik sensörler tamamen yok sayılır.",
               "data": {
                 "co2_entity": "CO₂ (isteğe bağlı)",
@@ -338,7 +360,7 @@
               }
             },
             "room_openings": {
-              "name": "🪟 Pencereler ve kapılar",
+              "name": "Pencereler ve kapılar",
               "description": "İsteğe bağlı. Danışmanın havalandırma süresini izlemesini ve yeniden başlatmadan sonra sürdürmesini sağlar.",
               "data": {
                 "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
@@ -349,14 +371,14 @@
               }
             },
             "room_remote": {
-              "name": "🔗 Uzak paylaşım",
+              "name": "Uzak paylaşım",
               "description": "İsteğe bağlı. Yalnızca paylaşılan odalar bağlı bir örnek tarafından seçilip sorgulanabilir.",
               "data": {
                 "remote_share": "Bu odanın uzaktan sorgulanmasına izin ver"
               }
             },
             "room_notifications": {
-              "name": "🔔 Oda bildirimleri",
+              "name": "Oda bildirimleri",
               "description": "İsteğe bağlı. Bu bildirimler yalnızca bu oda için geçerlidir. Ayrı havalandırma mesajları istiyorsanız oda bazında etkinleştirin.",
               "data": {
                 "room_notify_triggers": "Bu oda için bildir"
@@ -373,10 +395,10 @@
             "co2_entity": "CO₂ (isteğe bağlı)",
             "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
             "climate_entity": "Hedef sıcaklık için climate entity (isteğe bağlı)",
-            "target_temperature": "🌡️ Yedek hedef sıcaklık",
+            "target_temperature": "Yedek hedef sıcaklık",
             "surface_temperature": "Nem koruması için soğuk / kritik yüzey sıcaklığı (isteğe bağlı)",
-            "night_advice_start_time": "🌙 Gece önerisini şu saatten sonra göster",
-            "night_advice_end_time": "🌙 Gece önerisini şu saate kadar göster",
+            "night_advice_start_time": "Gece önerisini şu saatten sonra göster",
+            "night_advice_end_time": "Gece önerisini şu saate kadar göster",
             "remote_share": "Bu odanın uzaktan sorgulanmasına izin ver",
             "room_notify_triggers": "Bu oda için bildir",
             "area_id": "Home Assistant alanı (isteğe bağlı)",
@@ -398,24 +420,24 @@
           },
           "sections": {
             "room_climate": {
-              "name": "🌡️ Oda iklimi",
+              "name": "Oda iklimi",
               "description": "Zorunlu ölçümler ve kişisel hedef sıcaklığın.",
               "data": {
                 "indoor_temperature": "İç sıcaklık",
                 "indoor_humidity": "İç nem",
                 "climate_entity": "Hedef sıcaklık için climate entity (isteğe bağlı)",
-                "target_temperature": "🌡️ Yedek hedef sıcaklık"
+                "target_temperature": "Yedek hedef sıcaklık"
               },
               "data_description": {
                 "target_temperature": "Climate entity üzerinden uygun bir hedef sıcaklık alınamıyorsa kullanılır."
               }
             },
             "room_night": {
-              "name": "🌙 Gece havalandırması",
+              "name": "Gece havalandırması",
               "description": "Ek gece önerisinin hangi zaman aralığında gösterilebileceğini seç.",
               "data": {
-                "night_advice_start_time": "🌙 Gece önerisini şu saatten sonra göster",
-                "night_advice_end_time": "🌙 Gece önerisini şu saate kadar göster"
+                "night_advice_start_time": "Gece önerisini şu saatten sonra göster",
+                "night_advice_end_time": "Gece önerisini şu saate kadar göster"
               },
               "data_description": {
                 "night_advice_start_time": "Bu saatten itibaren asistan gece önerisi gösterebilir. 22:00 yalnızca “bu saatten sonra kontrol et” demektir; “bu saatte pencereyi aç” anlamına gelmez.",
@@ -423,7 +445,7 @@
               }
             },
             "room_sensors": {
-              "name": "🧪 Ek sensörler",
+              "name": "Ek sensörler",
               "description": "İsteğe bağlı. CO₂, yüzey sıcaklığı, PM2.5/PM10, VOC/NO₂ (indeks veya ham değer) ve formaldehit iç hava değerlendirmesini genişletebilir. Eksik sensörler tamamen yok sayılır.",
               "data": {
                 "co2_entity": "CO₂ (isteğe bağlı)",
@@ -436,7 +458,7 @@
               }
             },
             "room_openings": {
-              "name": "🪟 Pencereler ve kapılar",
+              "name": "Pencereler ve kapılar",
               "description": "İsteğe bağlı. Danışmanın havalandırma süresini izlemesini ve yeniden başlatmadan sonra sürdürmesini sağlar.",
               "data": {
                 "window_entities": "Pencereler, kapılar ve motorlu pencereler (isteğe bağlı)",
@@ -447,14 +469,14 @@
               }
             },
             "room_remote": {
-              "name": "🔗 Uzak paylaşım",
+              "name": "Uzak paylaşım",
               "description": "İsteğe bağlı. Yalnızca paylaşılan odalar bağlı bir örnek tarafından seçilip sorgulanabilir.",
               "data": {
                 "remote_share": "Bu odanın uzaktan sorgulanmasına izin ver"
               }
             },
             "room_notifications": {
-              "name": "🔔 Oda bildirimleri",
+              "name": "Oda bildirimleri",
               "description": "İsteğe bağlı. Bu bildirimler yalnızca bu oda için geçerlidir. Ayrı havalandırma mesajları istiyorsanız oda bazında etkinleştirin.",
               "data": {
                 "room_notify_triggers": "Bu oda için bildir"
@@ -468,6 +490,8 @@
         "remote_read_only": "Uzak/Tailscale bağlantıları salt okunurdur. Odalar yalnızca yerel bir Fresh Air Assistant'a eklenebilir."
       },
       "error": {
+        "wrong_gas": "Sensörün cihaz sınıfı seçilen kirleticiyle eşleşmiyor.",
+        "missing_measurements": "İç sıcaklık ve nem sensörlerini seçin.",
         "room_name_empty": "Lütfen özel bir oda adı girin veya mevcut bir Home Assistant alanı seçin.",
         "room_name_duplicate": "Bu oda adı bu örnekte zaten kullanılıyor.",
         "area_not_found": "Seçilen Home Assistant alanı artık mevcut değil. Lütfen başka bir alan seçin veya seçimi kaldırın."
@@ -616,7 +640,7 @@
     },
     "notify_triggers": {
       "options": {
-        "airing_recommended": "Havalandırmak yeniden uygun",
+        "airing_recommended": "Havalandırma gerekmese de dış koşullar yeniden uygun",
         "airing_finished": "Havalandırma bitirilebilir",
         "air_danger": "Ciddi dış hava uyarıları / kötü hava kalitesi",
         "air_caution": "Dış hava dikkat uyarıları / orta hava kalitesi",
@@ -628,13 +652,13 @@
     },
     "display_mode": {
       "options": {
-        "ventilation": "Havalandırma göstergesi · 🟢 uygun zaman · 🟡 kısmen uygun · 🟠/🔴 kapalı tutmak daha iyi",
-        "room_air": "Havalandırma ihtiyacı · 🟢 işlem gerekmez · 🟡 takip et · 🟠 faydalı · 🔴 şimdi havalandır"
+        "ventilation": "Havalandırma göstergesi · Yeşil uygun zaman · Sarı kısmen uygun · Turuncu/Kırmızı kapalı tutmak daha iyi",
+        "room_air": "Havalandırma ihtiyacı · Yeşil işlem gerekmez · Sarı takip et · Turuncu faydalı · Kırmızı şimdi havalandır"
       }
     },
     "room_notify_triggers": {
       "options": {
-        "airing_recommended": "Havalandırmak yeniden uygun",
+        "airing_recommended": "Havalandırma gerekmese de dış koşullar yeniden uygun",
         "airing_finished": "Havalandırma bitirilebilir"
       }
     },
@@ -711,33 +735,33 @@
     "duration_until_targets": "Hava yeniden düzelene kadar",
     "duration_warming": "5–10 dakika",
     "duration_while_temperature_helps": "Dış hava oda sıcaklığını iyileştirdiği sürece",
-    "night_advice_a_short_airing_now_can_cool_and_dry": "🌙 Şimdi kısa süre havalandırmak odayı etkili şekilde serinletip kurutabilir.",
-    "night_advice_a_short_airing_now_can_cool_the_room": "🌙 Şimdi kısa süre havalandırmak odayı etkili şekilde serinletebilir.",
-    "night_advice_a_short_airing_now_can_help_dry_the": "🌙 Şimdi kısa süre havalandırmak odanın kurumasına yardımcı olabilir.",
-    "night_advice_a_short_airing_now_can_make_sense": "🌙 Şimdi kısa süre havalandırmak mantıklı olabilir.",
-    "night_advice_air_later_between_around": "🌙 Daha sonra havalandır: yaklaşık {start} ile {end} arasında dışarısı belirgin şekilde {change} olacak. O zamana kadar pencereleri kapalı tutabilirsin.",
+    "night_advice_a_short_airing_now_can_cool_and_dry": "Şimdi kısa süre havalandırmak odayı etkili şekilde serinletip kurutabilir.",
+    "night_advice_a_short_airing_now_can_cool_the_room": "Şimdi kısa süre havalandırmak odayı etkili şekilde serinletebilir.",
+    "night_advice_a_short_airing_now_can_help_dry_the": "Şimdi kısa süre havalandırmak odanın kurumasına yardımcı olabilir.",
+    "night_advice_a_short_airing_now_can_make_sense": "Şimdi kısa süre havalandırmak mantıklı olabilir.",
+    "night_advice_air_later_between_around": "Daha sonra havalandır: yaklaşık {start} ile {end} arasında dışarısı belirgin şekilde {change} olacak. O zamana kadar pencereleri kapalı tutabilirsin.",
     "night_advice_also_keep_in_mind": "Ayrıca şunlara dikkat et: {value}.",
-    "night_advice_better_avoid_long_airing_tonight_outdoor_air_is": "🌙 Bu gece uzun süre havalandırmamak daha iyi: dış hava şu anda çok kirli.",
-    "night_advice_better_avoid_long_airing_tonight_wind_weather_or": "🌙 Bu gece uzun süre havalandırmamak daha iyi: rüzgâr, hava koşulları veya aktif bir uyarı buna açıkça karşı.",
+    "night_advice_better_avoid_long_airing_tonight_outdoor_air_is": "Bu gece uzun süre havalandırmamak daha iyi: dış hava şu anda çok kirli.",
+    "night_advice_better_avoid_long_airing_tonight_wind_weather_or": "Bu gece uzun süre havalandırmamak daha iyi: rüzgâr, hava koşulları veya aktif bir uyarı buna açıkça karşı.",
     "night_advice_however_the_forecast_does_not_confirm_a_sufficiently": "Ancak tahmin yeterince uzun, kesintisiz ve ılıman bir zaman aralığını doğrulamıyor.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much": "🌙 Bu gece uzun süre havalandırmak kurutma açısından pek fayda sağlamayacak: dış havanın iç havadan güvenilir biçimde daha kuru olması beklenmiyor.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much_2": "🌙 Bu gece uzun süre havalandırmak genel olarak pek fayda sağlamayacak: ne serinletme ne de kurutma yeterince uzun süre güvenilir biçimde uygun.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much_3": "🌙 Bu gece uzun süre havalandırmak serinletme açısından pek fayda sağlamayacak: dışarının mevcut {indoor_temp} iç sıcaklıktan yeterince daha serin olması beklenmiyor.",
-    "night_advice_longer_ventilation_may_make_sense_later_between_around": "🌙 Daha uzun havalandırma daha sonra işe yarayabilir: yaklaşık {start} ile {end} arasında dışarısı {change} olacak. Ancak: {detail}.{live_note}",
-    "night_advice_no_long_night_airing_tonight_the_outdoor_air": "🌙 Bu gece uzun süre havalandırma önerilmiyor: dış hava daha sonra yararlı olacak ancak fazla soğuyacak. Gerekirse kısa süre havalandır.",
-    "night_advice_no_long_night_airing_tonight_the_outdoor_air_2": "🌙 Bu gece uzun süre havalandırma önerilmiyor: dış hava kurutmaya yardımcı olabilir ancak pencereyi uzun süre açık bırakmak için fazla sıcak. Gerekirse kısa süre havalandır.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much": "Bu gece uzun süre havalandırmak kurutma açısından pek fayda sağlamayacak: dış havanın iç havadan güvenilir biçimde daha kuru olması beklenmiyor.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much_2": "Bu gece uzun süre havalandırmak genel olarak pek fayda sağlamayacak: ne serinletme ne de kurutma yeterince uzun süre güvenilir biçimde uygun.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much_3": "Bu gece uzun süre havalandırmak serinletme açısından pek fayda sağlamayacak: dışarının mevcut {indoor_temp} iç sıcaklıktan yeterince daha serin olması beklenmiyor.",
+    "night_advice_longer_ventilation_may_make_sense_later_between_around": "Daha uzun havalandırma daha sonra işe yarayabilir: yaklaşık {start} ile {end} arasında dışarısı {change} olacak. Ancak: {detail}.{live_note}",
+    "night_advice_no_long_night_airing_tonight_the_outdoor_air": "Bu gece uzun süre havalandırma önerilmiyor: dış hava daha sonra yararlı olacak ancak fazla soğuyacak. Gerekirse kısa süre havalandır.",
+    "night_advice_no_long_night_airing_tonight_the_outdoor_air_2": "Bu gece uzun süre havalandırma önerilmiyor: dış hava kurutmaya yardımcı olabilir ancak pencereyi uzun süre açık bırakmak için fazla sıcak. Gerekirse kısa süre havalandır.",
     "night_advice_still_follow_the_main_card_s_current_ventilation": "Yine de ana kartın mevcut havalandırma önerisini şimdi dikkate al.",
-    "night_advice_the_longer_night_airing_window_is_expected_between": "🌙 Daha uzun gece havalandırma aralığının yaklaşık {start} ile {end} arasında başlaması bekleniyor. Mevcut havalandırma ihtiyacı için o zamana kadar pencereleri kapalı tutmak yerine ana kartı izlemeye devam et.",
+    "night_advice_the_longer_night_airing_window_is_expected_between": "Daha uzun gece havalandırma aralığının yaklaşık {start} ile {end} arasında başlaması bekleniyor. Mevcut havalandırma ihtiyacı için o zamana kadar pencereleri kapalı tutmak yerine ana kartı izlemeye devam et.",
     "night_advice_the_outdoor_air_is_too_cold_or_the_otherwise": "Pencereyi uzun süre açık bırakmak için dış hava fazla soğuk veya sıcaklık farkı fazla büyük.",
     "night_advice_the_outdoor_air_is_too_cold_or_the_when": "Yaklaşık {limit} saatinden itibaren pencereyi uzun süre açık bırakmak için hava fazla soğuk olacak.",
     "night_advice_the_outdoor_air_is_too_warm_or_the_otherwise": "Pencereyi uzun süre açık bırakmak için dış hava fazla sıcak veya sıcaklık farkı fazla büyük.",
     "night_advice_the_outdoor_air_is_too_warm_or_the_when": "Yaklaşık {limit} saatinden itibaren pencereyi uzun süre açık bırakmak için hava fazla sıcak olacak.",
     "night_advice_there_are_a_few_drawbacks": "bazı noktalar buna karşı",
-    "night_advice_there_are_some_helpful_periods_but_no_sufficiently": "🌙 Bazı yararlı dönemler var, ancak uzun gece havalandırması için yeterince uzun kesintisiz bir zaman aralığı yok.",
-    "night_advice_there_is_no_reliable_long_night_airing_window": "🌙 Bu gece uzun süreli havalandırma için güvenilir bir zaman aralığı yok. Ana karttaki mevcut havalandırma önerisi bundan bağımsız olarak geçerli kalır.",
-    "night_advice_there_is_no_sufficiently_long_continuous_night_window": "🌙 Bu gece hem anlamlı şekilde serinleten hem de nem durumunu kötüleştirmeyen yeterince uzun kesintisiz bir zaman aralığı yok.",
-    "night_advice_ventilate_tonight_it_is_already": "🌙 Bu gece havalandır: dışarısı şimdiden {change}. Koşulların yaklaşık {end} saatine kadar uygun kalması bekleniyor.",
-    "night_advice_ventilation_tonight_may_make_sense_but_there_are": "🌙 Bu gece havalandırmak mantıklı olabilir, ancak bazı kısıtlamalar var: {detail}.",
+    "night_advice_there_are_some_helpful_periods_but_no_sufficiently": "Bazı yararlı dönemler var, ancak uzun gece havalandırması için yeterince uzun kesintisiz bir zaman aralığı yok.",
+    "night_advice_there_is_no_reliable_long_night_airing_window": "Bu gece uzun süreli havalandırma için güvenilir bir zaman aralığı yok. Ana karttaki mevcut havalandırma önerisi bundan bağımsız olarak geçerli kalır.",
+    "night_advice_there_is_no_sufficiently_long_continuous_night_window": "Bu gece hem anlamlı şekilde serinleten hem de nem durumunu kötüleştirmeyen yeterince uzun kesintisiz bir zaman aralığı yok.",
+    "night_advice_ventilate_tonight_it_is_already": "Bu gece havalandır: dışarısı şimdiden {change}. Koşulların yaklaşık {end} saatine kadar uygun kalması bekleniyor.",
+    "night_advice_ventilation_tonight_may_make_sense_but_there_are": "Bu gece havalandırmak mantıklı olabilir, ancak bazı kısıtlamalar var: {detail}.",
     "reason_air_hazard_caution": "Dış havada olası kirletici maddelere ilişkin bir uyarı var. Gerçekten gerekmedikçe şimdilik pencereleri açma.",
     "reason_air_hazard_danger": "Dış havada zararlı madde veya gaz kaçağına ilişkin bir uyarı var. Pencereleri ve kapıları şimdilik kapalı tut.",
     "reason_air_smoke_caution": "Yakın çevrede duman veya yangın dumanı bildiriliyor. Acil değilse pencereleri açmadan önce biraz daha beklemek daha iyi.",
@@ -812,14 +836,16 @@
     "reason_weather_danger": "Ciddi bir hava durumu uyarısı aktif ve pencereleri açık bırakmak uygun değil. Koşullar düzelene kadar pencereleri kapalı tut.",
     "reason_weather_exceptional_danger": "Hava durumu hizmeti olağan dışı koşullar bildiriyor. Önlem olarak pencereleri kapalı tut.",
     "reason_weather_hail_caution": "Dolu uyarısı var. Mümkünse uyarı geçene kadar pencereleri kapalı tut.",
-    "reason_weather_hail_danger": "Dolu içeren ciddi bir hava uyarısı var. Geçene kadar pencereleri kapalı tut.",
+    "reason_weather_ice_pellets_danger": "Buz tanecikleri bildirildi. Önlem olarak pencereleri kapalı tut.",
+    "reason_weather_hailstorm_danger": "Dolu ile birlikte gök gürültülü fırtına bildirildi.",
+    "reason_weather_hail_danger": "Dolu içeren ciddi bir hava uyarısı var.",
     "reason_weather_heavy_rain_caution": "Kuvvetli yağmur uyarısı var. Acil değilse pencereleri açmadan önce biraz daha beklemek daha iyi.",
     "reason_weather_heavy_rain_current": "Dışarıda şu anda kuvvetli yağmur yağıyor. Havalandırma gerekli değilse yağmur azalıncaya kadar beklemek daha iyi.",
     "reason_weather_heavy_rain_danger": "Çok şiddetli yağmur için ciddi hava uyarısı var. Koşullar sakinleşene kadar pencereleri kapalı tut.",
     "reason_weather_storm_caution": "Fırtınalı hava bekleniyor. Açık pencereler şu anda iyi fikir değil; biraz daha beklemek daha iyi.",
     "reason_weather_storm_danger": "Şiddetli fırtına uyarısı var. Koşullar sakinleşene kadar pencereleri ve kapıları kapalı tut.",
     "reason_weather_thunderstorm_caution": "Mevcut gök gürültülü havada pencereyi açık bırakmak uygun değil. Mümkünse hava sakinleşene kadar bekle.",
-    "reason_weather_thunderstorm_danger": "Gök gürültülü hava şu anda açık pencereler için uygun değil. Hava sakinleşene kadar pencereleri kapalı tut.",
+    "reason_weather_thunderstorm_danger": "Gök gürültülü hava şu anda açık pencereler için uygun değil.",
     "reason_wind_or_gusts_are_very_strong_right_now": "Rüzgâr veya rüzgâr hamleleri şu anda çok kuvvetli{speed_text}. Bu koşullarda pencereyi açık bırakmak uygun değil; kapalı tutmak daha iyi.",
     "rec_better_close": "Pencereleri kapatmak daha iyi",
     "rec_can_close": "Artık pencereleri kapatabilirsin",
@@ -938,12 +964,13 @@
     "tradeoff_reason_there_is_an_outdoor_air_advisory_though": "Ancak dış hava için bir uyarı var.",
     "tradeoff_reason_weather_conditions_are_unfavorable_at_the_same_time": "Aynı zamanda hava koşulları elverişsiz.",
     "notify_title": "Fresh Air Assistant · {room}",
-    "notify_airing_recommended": "{room} odasını havalandırmak yeniden uygun hâle geldi.",
+    "notify_airing_recommended": "Dış koşullar {room} için tekrar havalandırmaya uygun.",
     "notify_airing_finished": "{room}: Havalandırma tamamlandı. Pencereleri kapatabilirsin.",
     "notify_air_danger": "{room} odasında bir pencere veya kapı hâlâ açıkken dış hava ciddi şekilde kirli ya da önemli bir uyarı aktif. Lütfen kapat; koruyucu bir uyarı varsa bunu hemen yap, hava kirliliği yüksekse güncel öneriyi kontrol et.",
     "notify_air_caution": "{room}: Dış hava uyarısı varken pencere veya kapı açık. Lütfen kontrol et.",
     "notify_weather_danger": "{room} odasında bir pencere veya kapı hâlâ açıkken ciddi hava koşulları aktif. Lütfen kontrol edip gerekirse kapat.",
     "notify_weather_caution": "{room}: Hava durumu uyarısı varken pencere veya kapı açık. Lütfen kontrol et.",
+    "notify_official_warning_unknown": "{room} için koruma uyarısı var. Pencere ve kapıları kapalı tutun. Bazı kontakların durumu bilinmiyor.",
     "notify_official_warning_closed": "{room} için resmî bir koruma talimatı aktif. İzlenen pencere ve kapılar şu anda kapalı; kapalı tut ve resmî talimatları takip et.",
     "notify_all_clear": "{room}: Tehlike geçti. Koruma engeli kaldırıldı; normal öneriler yeniden geçerli.",
     "device_room_model": "Oda havalandırma danışmanı",
@@ -1020,6 +1047,13 @@
     "ui_metric_formaldehyde": "Formaldehit",
     "ui_metric_indoor_temperature_open": "İç sıcaklığı aç",
     "ui_metric_outdoor_temperature_open": "Dış sıcaklığı aç",
+    "ui_metric_thermostat_fallback": "Termostat değeri alınamıyor. Ayarlanan yedek sıcaklık kullanılıyor.",
+    "ui_warning_source_partial": "Bazı NINA uyarı kaynaklarına ulaşılamıyor.",
+    "ui_warning_source_unavailable": "Uyarıların tamamı şu anda alınamıyor.",
+    "ui_warning_source_country": "Uyarılar için ülke belirlenemedi.",
+    "ui_warning_source_unsupported": "Bu ülke için otomatik uyarı kaynağı yok.",
+    "night_optional_end": "Gece havalandırması saat {end} itibarıyla sona erecek şekilde planlanmıştı. Pencereyi şimdiden kapatabilirsin.",
+    "night_forecast_wind": "Gece kuvvetli rüzgâr bekleniyor. Pencereleri gece boyunca açık bırakmayın.",
     "ui_metric_thermostat_open": "Termostatı aç",
     "ui_metric_indoor_humidity_open": "İç nemi aç",
     "ui_metric_outdoor_humidity_open": "Dış nemi aç",
@@ -1039,7 +1073,7 @@
     "ui_details_show": "Ayrıntıları göster",
     "ui_details_hide": "Ayrıntıları gizle",
     "ui_night_title": "Gece havalandırması",
-    "ui_duration": "⏱️ Önerilen pencere açık kalma süresi:",
+    "ui_duration": "Önerilen pencere açık kalma süresi:",
     "ui_hint": "Geçmiş için bir değere dokun · ayrıntılar için renkli durum alanına dokun",
     "ui_picker_room_name": "Fresh Air Assistant – Oda",
     "ui_picker_room_description": "Tek bir oda için ayrıntılı havalandırma önerisi.",
@@ -1186,8 +1220,6 @@
     "ui_history_history_preferences_are_damaged_or_unreadable": "Geçmiş ayarları bozuk veya okunamıyor; veri dosyası yazmaya karşı korumalı.",
     "ui_history_history_entity_registration_could_not_be": "Geçmiş sensör kaydı doğrulanamadı",
     "ui_history_history_helper_registration_failed_after_repeated": "Geçmiş sensörleri birkaç denemeden sonra oluşturulamadı",
-    "ui_history_decision_history_could_not_be_enabled": "Karar geçmişi kaydı başlatılamadı.",
-    "ui_history_recording_could_not_be_enabled_check": "Kayıt başlatılamadı. Yönetici yetkilerini ve Recorder ayarlarını kontrol edin.",
     "ui_history_failurecount_history_source_s_unavailable_other": "{failureCount} geçmiş kaynağına ulaşılamıyor. Diğer eğriler görünmeye devam eder.",
     "ui_history_history_loading_failed_check_the_ha": "Geçmiş yüklenemedi. Home Assistant günlüğünü ve izinleri kontrol edin.",
     "ui_history_sensor_unavailable_last_known_value": "Sensör kullanılamıyor – son bilinen değer",
@@ -1228,6 +1260,7 @@
     "ui_history_hours_short": "{count} sa",
     "ui_history_days_short": "{count} g",
     "pollutant_index": "{pollutant} endeksi",
+    "hourly_critical_co2": "İçerideki CO₂ düzeyi kritik derecede yüksek.",
     "hourly_inside_co2": "Odadaki CO₂ düzeyi yüksek.",
     "hourly_inside_air": "Odadaki kirletici düzeyi yüksek.",
     "hourly_surface": "Ölçülen yüzeyde küf riski var.",
@@ -1249,6 +1282,54 @@
     "hourly_closed": "Mevcut koşullarda havalandırmanın yararları sakıncalarından ağır basmıyor.",
     "hourly_finish": "Şu anda havalandırmayı sürdürmenin belirgin bir yararı yok.",
     "hourly_watch": "Havalandırmanın yararı ölçümlerin nasıl değişeceğine bağlı.",
-    "hourly_neutral": "Mevcut ölçümler ek havalandırma gerektirmiyor."
+    "reason_confirming": "Önerinin değişmesi için bir sonraki ölçümün de bu değişikliği doğrulaması gerekir.",
+    "hourly_neutral": "Mevcut ölçümler ek havalandırma gerektirmiyor.",
+    "notify_test_title": "Havalandırma asistanı · Test",
+    "notify_test_body": "Bu bir test bildirimidir. İşlem yapmanız gerekmez.",
+    "ui_editor_card_scale": "Kart boyutu",
+    "ui_editor_font_scale": "Yazı boyutu",
+    "ui_editor_icon_scale": "Simge boyutu",
+    "ui_editor_stripe": "Durum şeridi kalınlığı",
+    "ui_editor_frame": "Açıldığında çerçeve göster",
+    "ui_editor_tint": "Hafif durum arka planı",
+    "ui_editor_value_first": "Önce değer",
+    "ui_editor_highlight": "Kararı etkileyen değerleri vurgula",
+    "ui_editor_show_hint": "Kullanım ipucunu göster",
+    "ui_editor_reason_detail": "Açıklama düzeyi",
+    "ui_editor_full": "Ayrıntılı",
+    "ui_editor_show_window_count": "Açık pencere sayısı",
+    "ui_editor_priority": "İşlem ihtiyacına göre sırala",
+    "ui_editor_summary": "Kurulum başına özet",
+    "ui_editor_area_icons": "Alan simgelerini göster",
+    "ui_editor_show_windows": "Açık pencere sürelerini göster",
+    "ui_editor_window_opacity": "Vurgu yoğunluğu",
+    "ui_editor_export": "Görüntülenen geçmişi CSV olarak dışa aktar",
+    "ui_editor_export_empty": "Bu seçim için henüz geçmiş yüklenmedi.",
+    "ui_history_day": "Geçmiş tarihi",
+    "ui_history_open_period": "Pencere açık",
+    "ui_history_time_csv": "Zaman (UTC)",
+    "ui_history_name_csv": "Ölçüm",
+    "ui_history_value_csv": "Değer",
+    "ui_history_unit_csv": "Birim",
+    "ui_metric_co2_delta": "CO₂ farkı iç − dış",
+    "ui_overview_act": "İşlem gerekiyor",
+    "ui_overview_watch": "Takip et",
+    "ui_overview_rest": "Havalandırma gerekmiyor",
+    "ui_overview_protect": "Güvenlik kilidi",
+    "ui_overview_uncertain": "Değerlendirme bekleniyor",
+    "ui_explain_factors": "Değerlendirmede {factors} dikkate alındı.",
+    "ui_explain_limit": "Havalandırmayı sınırlayan hava koşulları {factors}.",
+    "ui_editor_reason_compact": "Kısa",
+    "ui_explain_factor": "Öneride belirleyici olan ölçüm {factor}.",
+    "ui_explain_co2_active": "Odadaki CO₂ düzeyi yüksek.",
+    "ui_explain_co2_confirmation": "Küçük düşüşlerde değişikliği ikinci bir ölçüm doğrular.",
+    "ui_explain_co2": "CO₂ {high} ppm seviyesine ulaşınca artan ihtiyaç {low} ppm altına düşene kadar sürer.",
+    "ui_explain_moisture": "Daha kuru dış hava odadaki nemi azaltabilir.",
+    "ui_explain_cool": "Dış hava odayı hedef sıcaklığa doğru soğutabilir.",
+    "ui_explain_warm": "Dış hava odayı hedef sıcaklığa doğru ısıtabilir.",
+    "ui_explain_stalled": "Mutlak nem artık yeterince düşmüyor. Kapatıldıktan sonra oda hâlâ fazla nemli olabilir.",
+    "ui_explain_lock": "Koruma havalandırma ihtiyacından önce gelir. Diğer ölçümler güvenlik kilidini kaldırmaz.",
+    "ui_explain_brief": "Sıcaklık farkı nedeniyle daha uzun süre havalandırmak odayı aşırı soğutur.",
+    "ui_source_backup": "Yedek kaynak"
   }
 }

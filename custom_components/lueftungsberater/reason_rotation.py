@@ -285,6 +285,11 @@ def present_with_deadline(snapshot, view, memory, now):
     ):
         memory.pop(view, None)
         return None, None
+    if (reason in {"humidity_stalled", "humidity_exhausted", "humidity_observe_close"}
+            or snapshot.values.get("_confirming")):
+        # Keep the actual time-critical or closing reason, without rotating
+        # through competing factors or advancing the saved queue.
+        return None, None
     scores = levels(snapshot, action)
     selection = choose(memory.get(view), color, action, scores, now)
     # A single held reason can become ineligible during the dwell time.
@@ -348,5 +353,7 @@ def present_with_deadline(snapshot, view, memory, now):
     if remembered != selection.variant:
         selection = replace(selection, variant=remembered)
     memory[view] = selection
+    if result.decision_need == "co2_critical" and category == "inside_co2":
+        shown = "critical"
     snapshot.values["_display_reason"] = {"category": category, "variant": shown}
     return selection, due

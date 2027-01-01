@@ -1,4 +1,4 @@
-"""v0.11.4 COMPLETE(5): CAP issuer + sent identity regressions, no HA runtime."""
+"""CAP issuer + sent identity regressions, no HA runtime."""
 from __future__ import annotations
 
 import asyncio

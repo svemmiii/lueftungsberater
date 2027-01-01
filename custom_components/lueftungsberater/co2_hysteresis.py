@@ -47,19 +47,7 @@ def co2_session_target(
     primary_need: str | None,
     mode: str | None,
 ) -> float:
-    """Return the finish target for a CO₂ airing session.
-
-    The target follows the CO₂ decision band that made airing worthwhile rather
-    than forcing every session all the way down to 850 ppm.  The 150 ppm buffer
-    retains the original anti-flicker idea while respecting trade-offs that only
-    justify airing at substantially higher CO₂ levels.
-
-    Examples:
-    - normal elevated recommendation from 1000 ppm -> 850 ppm target
-    - high recommendation from 1400 ppm -> 1250 ppm target
-    - strong-disadvantage override from 1700 ppm -> 1550 ppm target
-    - critical recommendation above 2000 ppm -> 1850 ppm target
-    """
+    """Use the CO₂ target fixed at session start, even if outdoor conditions change."""
     need = str(primary_need or "")
     current = float(co2) if co2 is not None else CO2_RECOMMEND_ON
     current_mode = str(mode or "")
@@ -144,6 +132,9 @@ class Co2HysteresisState:
         self.rebound_count = 0
         self.rebound_counted_for_completion = False
         self.high_load_until = None
+        self.reset_trend()
+
+    def reset_trend(self) -> None:
         self.trend_anchor_ppm = None
         self.trend_anchor_at = None
         self.trend_ppm_per_min = None
@@ -161,8 +152,11 @@ class Co2HysteresisState:
         advance the anchor when the numeric CO2 reading itself changes and use
         samples at least one minute apart to avoid amplifying sensor jitter.
         """
-        if co2 is None:
-            return self.trend_ppm_per_min, None
+        if (co2 is None or (self.trend_anchor_at is not None
+                and now - self.trend_anchor_at > timedelta(minutes=10))):
+            self.reset_trend()
+            if co2 is None:
+                return None, None
 
         current = float(co2)
         if self.trend_anchor_ppm is None or self.trend_anchor_at is None:
@@ -175,11 +169,7 @@ class Co2HysteresisState:
             elapsed_minutes = (now - self.trend_anchor_at).total_seconds() / 60.0
             if elapsed_minutes >= 1.0:
                 raw_slope = (current - self.trend_anchor_ppm) / elapsed_minutes
-                # Smooth the live slope, but do not let the *first* positive
-                # interval authorize a predictive high-load re-trigger. A
-                # second consecutive real rise (each at least one minute
-                # apart) is required before minutes_to_2000 becomes actionable.
-                # Any flat/falling interval breaks that confirmation chain.
+                # A single positive interval is insufficient evidence of a sustained rise.
                 self.trend_ppm_per_min = (
                     raw_slope
                     if self.trend_ppm_per_min is None
@@ -527,6 +517,15 @@ class Co2HysteresisState:
                 self.rebound_count = 0
             self.rebound_counted_for_completion = True
 
+        if (not window_open and co2 is not None and self.rearm_threshold_ppm is not None
+                and co2 >= self.rearm_threshold_ppm):
+            # A re-trigger unlocks the demand once. Subsequent samples follow
+            # the ordinary hysteresis until the next successful session.
+            self.rearm_threshold_ppm = None
+            self.rearm_candidate_ppm = None
+            self.rearm_below_since = None
+            rearm_check = None
+
         if window_open and self.measurement_timed_out_for_open_window:
             if co2 is None:
                 return _decision(
@@ -534,11 +533,7 @@ class Co2HysteresisState:
                     finish_target_ppm=self.measurement_timeout_target_ppm,
                     rearm_threshold_ppm=self.rearm_threshold_ppm,
                 )
-            # The sensor recovered while the same window is still open. Resume
-            # the remembered session target instead of starting a brand-new
-            # conversation. If the target is already met, the normal two-minute
-            # stability check below confirms it with the dedicated
-            # target-confirming wording.
+            # Resume the saved target when the sensor recovers during the same opening.
             recovered_target = (
                 self.measurement_timeout_target_ppm or CO2_AIRING_FINISH
             )
@@ -649,12 +644,8 @@ class Co2HysteresisState:
                 ),
             )
 
-        # An open window alone must never manufacture a CO₂ session. The engine
-        # computes the situation-specific target while the window is still
-        # closed, and the room coordinator is the single owner that starts the
-        # explicit session when the user follows that recommendation. This is
-        # important for targets adapted to outdoor conditions and for deliberate
-        # ``target=None`` decisions where no reachable explicit CO₂ goal exists.
+        # Only the coordinator starts a recommended CO₂ session with its pre-opening target.
+        # An open contact alone supplies neither a reason nor a reachable goal.
         return _decision(
             rearm_threshold_ppm=self.rearm_threshold_ppm,
             next_check_seconds=rearm_check,
@@ -680,14 +671,7 @@ class Co2MinimumAiringDecision:
 
 @dataclass(slots=True)
 class Co2MinimumAiringState:
-    """Keep an accepted CO₂ airing recommendation stable for five minutes.
-
-    The normal engine still decides whether airing should start at all. This
-    state only remembers that the user followed such a recommendation by
-    opening a window. Known outdoor drawbacks are therefore not re-litigated
-    every few seconds merely because indoor CO₂ falls quickly. A newly worse
-    outdoor category or any hard safety lock may end the minimum phase early.
-    """
+    """Hold an accepted CO₂ airing recommendation during the five-minute minimum."""
 
     started_at: datetime | None = None
     cautious: bool = False

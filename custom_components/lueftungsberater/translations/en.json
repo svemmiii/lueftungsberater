@@ -41,7 +41,7 @@
           "show_general_warnings": "Also show general warnings"
         },
         "data_description": {
-          "display_mode": "Both views use the same overall assessment. Ventilation need: 🟢 nothing to do · 🟡 keep watching · 🟠 ventilation is worthwhile · 🔴 ventilate now. Ventilation light: 🟢 good opportunity · 🟡 only partly suitable · 🟠/🔴 better keep closed. Hard protection instructions are always shown as 🔒.",
+          "display_mode": "Both views use the same overall assessment. Ventilation need: Green nothing to do · Yellow keep watching · Orange ventilation is worthwhile · Red ventilate now. Ventilation light: Green good opportunity · Yellow only partly suitable · Orange/Red better keep closed. Hard protection instructions are always shown as a lock.",
           "outdoor_co2": "Optional personal outdoor CO₂ sensor. When its reading is plausible, it represents the air directly at your location.",
           "location_tracker": "Leave empty to use the Home Assistant Home location. Alternatively select a Home Assistant zone (for example zone.home), or a GPS device_tracker for a camper/boat. Automatic weather and warning providers follow the effective location; short GPS outages temporarily keep the last valid mobile position.",
           "weather_source_mode": "Automatic by location. Own Home Assistant weather instance.",
@@ -50,7 +50,7 @@
         },
         "sections": {
           "general": {
-            "name": "🎛️ Basics",
+            "name": "Basics",
             "description": "Weather, warnings and how the assistant is displayed.",
             "data": {
               "weather_entity": "Own weather entity (for manual weather source)",
@@ -61,14 +61,14 @@
               "warning_source_mode": "Warning source"
             },
             "data_description": {
-              "display_mode": "Both views use the same overall assessment. Ventilation need: 🟢 nothing to do · 🟡 keep watching · 🟠 ventilation is worthwhile · 🔴 ventilate now. Ventilation light: 🟢 good opportunity · 🟡 only partly suitable · 🟠/🔴 better keep closed. Hard protection instructions are always shown as 🔒.",
+              "display_mode": "Both views use the same overall assessment. Ventilation need: Green nothing to do · Yellow keep watching · Orange ventilation is worthwhile · Red ventilate now. Ventilation light: Green good opportunity · Yellow only partly suitable · Orange/Red better keep closed. Hard protection instructions are always shown as a lock.",
               "location_tracker": "Leave empty to use the Home Assistant Home location. Alternatively select a Home Assistant zone (for example zone.home), or a GPS device_tracker for a camper/boat. Automatic weather and warning providers follow the effective location; short GPS outages temporarily keep the last valid mobile position.",
               "weather_source_mode": "Automatic by location. Own Home Assistant weather instance.",
               "warning_source_mode": "Automatic by location. Own Home Assistant warning instance only. Automatic + own warning instance."
             }
           },
           "outdoor": {
-            "name": "🌤️ Local outdoor station",
+            "name": "Local outdoor station",
             "description": "Optional. Fresh and plausible local readings are preferred per metric; missing values automatically fall back to weather/air-quality providers.",
             "data": {
               "outdoor_temperature": "Override outdoor temperature",
@@ -88,7 +88,7 @@
             }
           },
           "notifications": {
-            "name": "🔔 Notifications",
+            "name": "Notifications",
             "description": "Choose where and for which events the assistant may send a short message.",
             "data": {
               "notify_target": "Notification target (optional)",
@@ -147,14 +147,14 @@
           "show_general_warnings": "Also show general warnings"
         },
         "data_description": {
-          "display_mode": "Both views use the same overall assessment. Ventilation need: 🟢 nothing to do · 🟡 keep watching · 🟠 ventilation is worthwhile · 🔴 ventilate now. Ventilation light: 🟢 good opportunity · 🟡 only partly suitable · 🟠/🔴 better keep closed. Hard protection instructions are always shown as 🔒.",
+          "display_mode": "Both views use the same overall assessment. Ventilation need: Green nothing to do · Yellow keep watching · Orange ventilation is worthwhile · Red ventilate now. Ventilation light: Green good opportunity · Yellow only partly suitable · Orange/Red better keep closed. Hard protection instructions are always shown as a lock.",
           "outdoor_co2": "Optional personal outdoor CO₂ sensor. When its reading is plausible, it represents the air directly at your location.",
           "location_tracker": "Leave empty to use the live Home Assistant Home location. Alternatively select a Home Assistant zone (for example zone.home), or a GPS device_tracker for a camper/boat. Automatic weather and warning providers follow the effective location; short GPS outages temporarily keep the last valid mobile position.",
           "show_general_warnings": "Information only; never affects window locks or ventilation."
         },
         "sections": {
           "general": {
-            "name": "🎛️ Basics",
+            "name": "Basics",
             "description": "Weather, warnings and how the assistant is displayed.",
             "data": {
               "weather_entity": "Weather provider",
@@ -165,14 +165,14 @@
               "warning_source_mode": "Warning source"
             },
             "data_description": {
-              "display_mode": "Both views use the same overall assessment. Ventilation need: 🟢 nothing to do · 🟡 keep watching · 🟠 ventilation is worthwhile · 🔴 ventilate now. Ventilation light: 🟢 good opportunity · 🟡 only partly suitable · 🟠/🔴 better keep closed. Hard protection instructions are always shown as 🔒.",
+              "display_mode": "Both views use the same overall assessment. Ventilation need: Green nothing to do · Yellow keep watching · Orange ventilation is worthwhile · Red ventilate now. Ventilation light: Green good opportunity · Yellow only partly suitable · Orange/Red better keep closed. Hard protection instructions are always shown as a lock.",
               "location_tracker": "Leave empty to use the live Home Assistant Home location. Alternatively select a Home Assistant zone (for example zone.home), or a GPS device_tracker for a camper/boat. Automatic weather and warning providers follow the effective location; short GPS outages temporarily keep the last valid mobile position.",
               "weather_source_mode": "Automatic by location. Own Home Assistant weather instance.",
               "warning_source_mode": "Automatic by location. Own Home Assistant warning instance only. Automatic + own warning instance."
             }
           },
           "outdoor": {
-            "name": "🌤️ Local outdoor station",
+            "name": "Local outdoor station",
             "description": "Optional. Fresh and plausible local readings are preferred per metric; missing values automatically fall back to weather/air-quality providers.",
             "data": {
               "outdoor_temperature": "Override outdoor temperature",
@@ -192,11 +192,12 @@
             }
           },
           "notifications": {
-            "name": "🔔 Notifications",
+            "name": "Notifications",
             "description": "Choose where and for which events the assistant may send a short message.",
             "data": {
               "notify_target": "Notification target (optional)",
-              "notify_triggers": "Notify me about (optional)"
+              "notify_triggers": "Notify me about (optional)",
+              "prepare_test": "Prepare a test for the saved target"
             }
           },
           "advanced_warnings": {
@@ -235,6 +236,26 @@
         "data": {
           "remote_access_token": "New Long-Lived Access Token"
         }
+      },
+      "notification_test": {
+        "title": "Test notification",
+        "description": "The test goes to {target}. Form changes remain unsaved.",
+        "menu_options": {
+          "send_notification_test": "Send test notification",
+          "back_to_notifications": "Back to settings"
+        }
+      },
+      "test_accepted": {
+        "title": "Home Assistant accepted the request.",
+        "menu_options": {
+          "back_to_notifications": "Back to settings"
+        }
+      },
+      "test_failed": {
+        "title": "Sending failed. Check the saved target.",
+        "menu_options": {
+          "back_to_notifications": "Back to settings"
+        }
       }
     },
     "error": {
@@ -245,6 +266,7 @@
       "admin_required": "The Home Assistant user used for this remote connection must be an administrator.",
       "duplicate_remote": "This Tailscale endpoint is already configured as a remote connection.",
       "manual_weather_required": "A weather.* entity must be selected when manual weather is enabled.",
+      "wrong_gas": "The sensor device class does not match the selected pollutant.",
       "warning_source_missing": "The previously selected warning service is no longer available. Select an installed warning integration or switch to automatic selection.",
       "manual_warning_required": "A warning instance must be selected when manual/additional warnings are enabled."
     },
@@ -276,10 +298,10 @@
             "co2_entity": "CO₂ (optional)",
             "window_entities": "Windows, doors and motorized windows (optional)",
             "climate_entity": "Climate entity for target temperature (optional)",
-            "target_temperature": "🌡️ Fallback target temperature",
+            "target_temperature": "Fallback target temperature",
             "surface_temperature": "Cold / critical surface temperature for moisture protection (optional)",
-            "night_advice_start_time": "🌙 Show night advice from",
-            "night_advice_end_time": "🌙 Show night advice until",
+            "night_advice_start_time": "Show night advice from",
+            "night_advice_end_time": "Show night advice until",
             "remote_share": "Allow this room to be queried remotely",
             "room_notify_triggers": "Notify for this room",
             "area_id": "Home Assistant area (optional)",
@@ -300,24 +322,24 @@
           },
           "sections": {
             "room_climate": {
-              "name": "🌡️ Room climate",
+              "name": "Room climate",
               "description": "Select existing Home Assistant sensors for room temperature and humidity.",
               "data": {
                 "indoor_temperature": "Indoor temperature",
                 "indoor_humidity": "Indoor humidity",
                 "climate_entity": "Climate entity for target temperature (optional)",
-                "target_temperature": "🌡️ Fallback target temperature"
+                "target_temperature": "Fallback target temperature"
               },
               "data_description": {
                 "target_temperature": "Used when no suitable target temperature is available from a climate entity."
               }
             },
             "room_night": {
-              "name": "🌙 Night ventilation",
+              "name": "Night ventilation",
               "description": "Choose the time window in which the additional night advice may be shown.",
               "data": {
-                "night_advice_start_time": "🌙 Show night advice from",
-                "night_advice_end_time": "🌙 Show night advice until"
+                "night_advice_start_time": "Show night advice from",
+                "night_advice_end_time": "Show night advice until"
               },
               "data_description": {
                 "night_advice_start_time": "From this time onward the assistant may show night advice. 22:00 only means “start checking then”, not “open the window then”.",
@@ -325,7 +347,7 @@
               }
             },
             "room_sensors": {
-              "name": "🧪 Extra sensors",
+              "name": "Extra sensors",
               "description": "Optional. CO₂, surface temperature, PM2.5/PM10, VOC/NO₂ (index or raw value) and formaldehyde can extend indoor-air assessment. Missing sensors are completely ignored.",
               "data": {
                 "co2_entity": "CO₂ (optional)",
@@ -338,7 +360,7 @@
               }
             },
             "room_openings": {
-              "name": "🪟 Windows & doors",
+              "name": "Windows & doors",
               "description": "Optional. Lets the assistant track an airing session and continue it after a restart.",
               "data": {
                 "window_entities": "Windows, doors and motorized windows (optional)",
@@ -349,14 +371,14 @@
               }
             },
             "room_remote": {
-              "name": "🔗 Remote sharing",
+              "name": "Remote sharing",
               "description": "Optional. Only shared rooms can be selected and queried by a connected instance.",
               "data": {
                 "remote_share": "Allow this room to be queried remotely"
               }
             },
             "room_notifications": {
-              "name": "🔔 Room notifications",
+              "name": "Room notifications",
               "description": "Optional. These notifications apply only to this room. Enable them per room when you deliberately want separate ventilation messages.",
               "data": {
                 "room_notify_triggers": "Notify for this room"
@@ -373,10 +395,10 @@
             "co2_entity": "CO₂ (optional)",
             "window_entities": "Windows, doors and motorized windows (optional)",
             "climate_entity": "Climate entity for target temperature (optional)",
-            "target_temperature": "🌡️ Fallback target temperature",
+            "target_temperature": "Fallback target temperature",
             "surface_temperature": "Cold / critical surface temperature for moisture protection (optional)",
-            "night_advice_start_time": "🌙 Show night advice from",
-            "night_advice_end_time": "🌙 Show night advice until",
+            "night_advice_start_time": "Show night advice from",
+            "night_advice_end_time": "Show night advice until",
             "remote_share": "Allow this room to be queried remotely",
             "room_notify_triggers": "Notify for this room",
             "area_id": "Home Assistant area (optional)",
@@ -398,24 +420,24 @@
           },
           "sections": {
             "room_climate": {
-              "name": "🌡️ Room climate",
+              "name": "Room climate",
               "description": "Required readings and your personal target temperature.",
               "data": {
                 "indoor_temperature": "Indoor temperature",
                 "indoor_humidity": "Indoor humidity",
                 "climate_entity": "Climate entity for target temperature (optional)",
-                "target_temperature": "🌡️ Fallback target temperature"
+                "target_temperature": "Fallback target temperature"
               },
               "data_description": {
                 "target_temperature": "Used when no suitable target temperature is available from a climate entity."
               }
             },
             "room_night": {
-              "name": "🌙 Night ventilation",
+              "name": "Night ventilation",
               "description": "Choose the time window in which the additional night advice may be shown.",
               "data": {
-                "night_advice_start_time": "🌙 Show night advice from",
-                "night_advice_end_time": "🌙 Show night advice until"
+                "night_advice_start_time": "Show night advice from",
+                "night_advice_end_time": "Show night advice until"
               },
               "data_description": {
                 "night_advice_start_time": "From this time onward the assistant may show night advice. 22:00 only means “start checking then”, not “open the window then”.",
@@ -423,7 +445,7 @@
               }
             },
             "room_sensors": {
-              "name": "🧪 Extra sensors",
+              "name": "Extra sensors",
               "description": "Optional. CO₂, surface temperature, PM2.5/PM10, VOC/NO₂ (index or raw value) and formaldehyde can extend indoor-air assessment. Missing sensors are completely ignored.",
               "data": {
                 "co2_entity": "CO₂ (optional)",
@@ -436,7 +458,7 @@
               }
             },
             "room_openings": {
-              "name": "🪟 Windows & doors",
+              "name": "Windows & doors",
               "description": "Optional. Lets the assistant track an airing session and continue it after a restart.",
               "data": {
                 "window_entities": "Windows, doors and motorized windows (optional)",
@@ -447,14 +469,14 @@
               }
             },
             "room_remote": {
-              "name": "🔗 Remote sharing",
+              "name": "Remote sharing",
               "description": "Optional. Only shared rooms can be selected and queried by a connected instance.",
               "data": {
                 "remote_share": "Allow this room to be queried remotely"
               }
             },
             "room_notifications": {
-              "name": "🔔 Room notifications",
+              "name": "Room notifications",
               "description": "Optional. These notifications apply only to this room. Enable them per room when you deliberately want separate ventilation messages.",
               "data": {
                 "room_notify_triggers": "Notify for this room"
@@ -468,6 +490,8 @@
         "remote_read_only": "Remote/Tailscale connections are read-only. Rooms can only be added to a local Fresh Air Assistant."
       },
       "error": {
+        "wrong_gas": "The sensor device class does not match the selected pollutant.",
+        "missing_measurements": "Select indoor temperature and humidity.",
         "room_name_empty": "Please enter a custom room name or select an existing Home Assistant area.",
         "room_name_duplicate": "This room name is already used in this instance.",
         "area_not_found": "The selected Home Assistant area no longer exists. Please select another area or clear the selection."
@@ -616,7 +640,7 @@
     },
     "notify_triggers": {
       "options": {
-        "airing_recommended": "Opening the windows is useful again",
+        "airing_recommended": "Outdoor conditions suitable again, even without a need to air",
         "airing_finished": "Airing can be finished",
         "air_danger": "Serious outdoor-air warnings / poor air quality",
         "air_caution": "Outdoor-air advisories / moderate air quality",
@@ -628,13 +652,13 @@
     },
     "display_mode": {
       "options": {
-        "ventilation": "Ventilation light · 🟢 good time · 🟡 only partly suitable · 🟠/🔴 better keep closed",
-        "room_air": "Ventilation need · 🟢 nothing to do · 🟡 keep watching · 🟠 worthwhile · 🔴 ventilate now"
+        "ventilation": "Ventilation light · Green good time · Yellow only partly suitable · Orange/Red better keep closed",
+        "room_air": "Ventilation need · Green nothing to do · Yellow keep watching · Orange worthwhile · Red ventilate now"
       }
     },
     "room_notify_triggers": {
       "options": {
-        "airing_recommended": "Opening the windows is useful again",
+        "airing_recommended": "Outdoor conditions suitable again, even without a need to air",
         "airing_finished": "Airing can be finished"
       }
     },
@@ -711,33 +735,33 @@
     "duration_until_targets": "Until the air is good again",
     "duration_warming": "5–10 minutes",
     "duration_while_temperature_helps": "While outdoor air helps the room temperature",
-    "night_advice_a_short_airing_now_can_cool_and_dry": "🌙 A short airing now can cool and dry the room effectively.",
-    "night_advice_a_short_airing_now_can_cool_the_room": "🌙 A short airing now can cool the room effectively.",
-    "night_advice_a_short_airing_now_can_help_dry_the": "🌙 A short airing now can help dry the room.",
-    "night_advice_a_short_airing_now_can_make_sense": "🌙 A short airing now can make sense.",
-    "night_advice_air_later_between_around": "🌙 Air later: between around {start} and {end}, it should be noticeably {change} outside. Keep the windows closed until then.",
+    "night_advice_a_short_airing_now_can_cool_and_dry": "A short airing now can cool and dry the room effectively.",
+    "night_advice_a_short_airing_now_can_cool_the_room": "A short airing now can cool the room effectively.",
+    "night_advice_a_short_airing_now_can_help_dry_the": "A short airing now can help dry the room.",
+    "night_advice_a_short_airing_now_can_make_sense": "A short airing now can make sense.",
+    "night_advice_air_later_between_around": "Air later: between around {start} and {end}, it should be noticeably {change} outside. Keep the windows closed until then.",
     "night_advice_also_keep_in_mind": "Also keep in mind: {value}.",
-    "night_advice_better_avoid_long_airing_tonight_outdoor_air_is": "🌙 Better avoid long airing tonight: outdoor air is heavily polluted right now.",
-    "night_advice_better_avoid_long_airing_tonight_wind_weather_or": "🌙 Better avoid long airing tonight: wind, weather, or an active warning clearly argues against it.",
+    "night_advice_better_avoid_long_airing_tonight_outdoor_air_is": "Better avoid long airing tonight: outdoor air is heavily polluted right now.",
+    "night_advice_better_avoid_long_airing_tonight_wind_weather_or": "Better avoid long airing tonight: wind, weather, or an active warning clearly argues against it.",
     "night_advice_however_the_forecast_does_not_confirm_a_sufficiently": "However, the forecast does not confirm a sufficiently long, continuous, mild window.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much": "🌙 Long night airing is unlikely to help much with drying tonight: outdoor air is not expected to be reliably drier than the indoor air.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much_2": "🌙 Long night airing is unlikely to help much overall tonight: neither cooling nor drying is reliably favorable for long enough.",
-    "night_advice_long_night_airing_is_unlikely_to_help_much_3": "🌙 Long night airing is unlikely to help much with cooling tonight: outside is not expected to become sufficiently cooler than the current indoor temperature of {indoor_temp}.",
-    "night_advice_longer_ventilation_may_make_sense_later_between_around": "🌙 Longer ventilation may make sense later: between around {start} and {end}, it should be {change} outside. However: {detail}.{live_note}",
-    "night_advice_no_long_night_airing_tonight_the_outdoor_air": "🌙 No long night airing tonight: the outdoor air would become useful later, but also too cold. Use a short airing if needed.",
-    "night_advice_no_long_night_airing_tonight_the_outdoor_air_2": "🌙 No long night airing tonight: the outdoor air could help with drying, but is too warm for leaving the window open for long. Use a short airing if needed.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much": "Long night airing is unlikely to help much with drying tonight: outdoor air is not expected to be reliably drier than the indoor air.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much_2": "Long night airing is unlikely to help much overall tonight: neither cooling nor drying is reliably favorable for long enough.",
+    "night_advice_long_night_airing_is_unlikely_to_help_much_3": "Long night airing is unlikely to help much with cooling tonight: outside is not expected to become sufficiently cooler than the current indoor temperature of {indoor_temp}.",
+    "night_advice_longer_ventilation_may_make_sense_later_between_around": "Longer ventilation may make sense later: between around {start} and {end}, it should be {change} outside. However: {detail}.{live_note}",
+    "night_advice_no_long_night_airing_tonight_the_outdoor_air": "No long night airing tonight: the outdoor air would become useful later, but also too cold. Use a short airing if needed.",
+    "night_advice_no_long_night_airing_tonight_the_outdoor_air_2": "No long night airing tonight: the outdoor air could help with drying, but is too warm for leaving the window open for long. Use a short airing if needed.",
     "night_advice_still_follow_the_main_card_s_current_ventilation": "Still follow the main card's current ventilation advice now.",
-    "night_advice_the_longer_night_airing_window_is_expected_between": "🌙 The longer night-airing window is expected between around {start} and {end}. For the current ventilation need, keep following the main card rather than keeping the windows closed until then.",
+    "night_advice_the_longer_night_airing_window_is_expected_between": "The longer night-airing window is expected between around {start} and {end}. For the current ventilation need, keep following the main card rather than keeping the windows closed until then.",
     "night_advice_the_outdoor_air_is_too_cold_or_the_otherwise": "The outdoor air is too cold, or the temperature difference too large, for leaving the window open for long.",
     "night_advice_the_outdoor_air_is_too_cold_or_the_when": "From around {limit}, it becomes too cold for leaving the window open for long.",
     "night_advice_the_outdoor_air_is_too_warm_or_the_otherwise": "The outdoor air is too warm, or the temperature difference too large, for leaving the window open for long.",
     "night_advice_the_outdoor_air_is_too_warm_or_the_when": "From around {limit}, it becomes too warm for leaving the window open for long.",
     "night_advice_there_are_a_few_drawbacks": "there are a few drawbacks",
-    "night_advice_there_are_some_helpful_periods_but_no_sufficiently": "🌙 There are some helpful periods, but no sufficiently long continuous window for long night airing.",
-    "night_advice_there_is_no_reliable_long_night_airing_window": "🌙 There is no reliable long night-airing window tonight. The current ventilation advice on the main card still applies independently.",
-    "night_advice_there_is_no_sufficiently_long_continuous_night_window": "🌙 There is no sufficiently long continuous night window that both cools usefully and avoids worsening humidity.",
-    "night_advice_ventilate_tonight_it_is_already": "🌙 Ventilate tonight: it is already {change} outside. Conditions should remain suitable until around {end}.",
-    "night_advice_ventilation_tonight_may_make_sense_but_there_are": "🌙 Ventilation tonight may make sense, but there are some drawbacks: {detail}.",
+    "night_advice_there_are_some_helpful_periods_but_no_sufficiently": "There are some helpful periods, but no sufficiently long continuous window for long night airing.",
+    "night_advice_there_is_no_reliable_long_night_airing_window": "There is no reliable long night-airing window tonight. The current ventilation advice on the main card still applies independently.",
+    "night_advice_there_is_no_sufficiently_long_continuous_night_window": "There is no sufficiently long continuous night window that both cools usefully and avoids worsening humidity.",
+    "night_advice_ventilate_tonight_it_is_already": "Ventilate tonight: it is already {change} outside. Conditions should remain suitable until around {end}.",
+    "night_advice_ventilation_tonight_may_make_sense_but_there_are": "Ventilation tonight may make sense, but there are some drawbacks: {detail}.",
     "reason_air_hazard_caution": "There is an advisory about possible pollutants in the outdoor air. Unless you really need fresh air, keep the windows closed for now.",
     "reason_air_hazard_danger": "There is a warning about hazardous substances or a gas release in the outdoor air. Keep windows and doors closed for now.",
     "reason_air_smoke_caution": "Smoke or fire smoke has been reported nearby. Unless opening the windows is urgent, it is better to wait a little longer.",
@@ -812,14 +836,16 @@
     "reason_weather_danger": "A severe-weather warning is active and open windows are unfavorable. Keep them closed until conditions improve.",
     "reason_weather_exceptional_danger": "The weather service is reporting exceptional conditions. Keep the windows closed as a precaution.",
     "reason_weather_hail_caution": "There is a hail warning. If possible, keep the windows closed until the warning has passed.",
-    "reason_weather_hail_danger": "A severe-weather warning with hail is active. Keep the windows closed until it has passed.",
+    "reason_weather_ice_pellets_danger": "Ice pellets have been reported. Keep the windows closed as a precaution.",
+    "reason_weather_hailstorm_danger": "A thunderstorm with hail has been reported.",
+    "reason_weather_hail_danger": "A severe-weather warning with hail is active.",
     "reason_weather_heavy_rain_caution": "There is a heavy-rain warning. Unless opening the windows is urgent, it is better to wait a little longer.",
     "reason_weather_heavy_rain_current": "It is raining heavily outside. If ventilation is not needed, it is better to wait until the rain eases.",
     "reason_weather_heavy_rain_danger": "A severe-weather warning for intense heavy rain is active. Keep the windows closed until conditions settle down.",
     "reason_weather_storm_caution": "Stormy weather is expected. Open windows are not a good idea right now, so it is better to wait.",
     "reason_weather_storm_danger": "A severe storm warning is active. Keep windows and doors closed until conditions settle down.",
     "reason_weather_thunderstorm_caution": "An open window is a poor choice during the current thunderstorm conditions. If possible, wait until conditions calm down.",
-    "reason_weather_thunderstorm_danger": "Thunderstorm conditions currently make open windows a bad idea. Keep them closed until conditions calm down.",
+    "reason_weather_thunderstorm_danger": "Thunderstorm conditions currently make open windows a bad idea.",
     "reason_wind_or_gusts_are_very_strong_right_now": "Wind or gusts are very strong right now{speed_text}. An open window is unfavorable in these conditions, so keep it closed.",
     "rec_better_close": "Better close the windows",
     "rec_can_close": "You can close the windows now",
@@ -938,12 +964,13 @@
     "tradeoff_reason_there_is_an_outdoor_air_advisory_though": "There is an outdoor-air advisory, though.",
     "tradeoff_reason_weather_conditions_are_unfavorable_at_the_same_time": "Weather conditions are unfavorable at the same time.",
     "notify_title": "Fresh Air Assistant · {room}",
-    "notify_airing_recommended": "Ventilating {room} is worthwhile again now.",
+    "notify_airing_recommended": "Outdoor conditions are suitable for airing {room} again.",
     "notify_airing_finished": "{room}: Airing is done. You can close the windows.",
     "notify_air_danger": "A window or door in {room} is still open while outdoor air is heavily polluted or a serious warning is active. Please close it immediately for a protection warning and check the current advice when pollution is high.",
     "notify_air_caution": "{room}: A window or door is open during an air-quality advisory. Please check.",
     "notify_weather_danger": "A window or door in {room} is still open while a severe-weather warning is active. Please check it and close it if needed.",
     "notify_weather_caution": "{room}: A window or door is open during a weather advisory. Please check.",
+    "notify_official_warning_unknown": "A protective warning is active for {room}. Keep windows and doors closed. Some contact states are unknown.",
     "notify_official_warning_closed": "An official protection instruction is active for {room}. The monitored windows and doors are currently closed – keep them closed and follow the official advice.",
     "notify_all_clear": "{room}: All clear. The protection lock is lifted. Normal advice has resumed.",
     "device_room_model": "Room ventilation advisor",
@@ -1020,6 +1047,13 @@
     "ui_metric_formaldehyde": "Formaldehyde",
     "ui_metric_indoor_temperature_open": "Open indoor temperature",
     "ui_metric_outdoor_temperature_open": "Open outdoor temperature",
+    "ui_metric_thermostat_fallback": "Thermostat unavailable. Using the configured fallback temperature.",
+    "ui_warning_source_partial": "Some NINA warning sources are unavailable.",
+    "ui_warning_source_unavailable": "Warnings cannot be retrieved in full right now.",
+    "ui_warning_source_country": "Unable to determine the country for warnings.",
+    "ui_warning_source_unsupported": "Automatic warnings are unavailable for this country.",
+    "night_optional_end": "Overnight ventilation was planned until {end}. You can close the window now.",
+    "night_forecast_wind": "Strong winds are forecast tonight. Do not leave windows open overnight.",
     "ui_metric_thermostat_open": "Open thermostat",
     "ui_metric_indoor_humidity_open": "Open indoor humidity",
     "ui_metric_outdoor_humidity_open": "Open outdoor humidity",
@@ -1039,7 +1073,7 @@
     "ui_details_show": "Show details",
     "ui_details_hide": "Hide details",
     "ui_night_title": "Night ventilation",
-    "ui_duration": "⏱️ Recommended window-opening time:",
+    "ui_duration": "Recommended window-opening time:",
     "ui_hint": "Tap a value for its history · tap the colored status area for details",
     "ui_picker_room_name": "Fresh Air Assistant – Room",
     "ui_picker_room_description": "Detailed ventilation recommendation for a single room.",
@@ -1186,8 +1220,6 @@
     "ui_history_history_preferences_are_damaged_or_unreadable": "History preferences are damaged or unreadable (read-only). Repair the stored file.",
     "ui_history_history_entity_registration_could_not_be": "History entity registration could not be verified",
     "ui_history_history_helper_registration_failed_after_repeated": "History helper registration failed after repeated attempts",
-    "ui_history_decision_history_could_not_be_enabled": "Decision history could not be enabled.",
-    "ui_history_recording_could_not_be_enabled_check": "Recording could not be enabled (check administrator rights and Recorder).",
     "ui_history_failurecount_history_source_s_unavailable_other": "{failureCount} history source(s) unavailable; other curves remain visible.",
     "ui_history_history_loading_failed_check_the_ha": "History loading failed. Check the HA log and permissions.",
     "ui_history_sensor_unavailable_last_known_value": "Sensor unavailable – last known value",
@@ -1228,6 +1260,7 @@
     "ui_history_hours_short": "{count}h",
     "ui_history_days_short": "{count}d",
     "pollutant_index": "{pollutant} index",
+    "hourly_critical_co2": "The indoor CO₂ level is critically high.",
     "hourly_inside_co2": "Indoor CO₂ is elevated.",
     "hourly_inside_air": "Indoor pollutant levels are elevated.",
     "hourly_surface": "Moisture at the measured surface poses a mould risk.",
@@ -1249,6 +1282,54 @@
     "hourly_closed": "Under current conditions the benefits of airing do not outweigh the drawbacks.",
     "hourly_finish": "There is no clear benefit to airing any longer right now.",
     "hourly_watch": "Whether airing will help depends on how the readings develop.",
-    "hourly_neutral": "The current readings do not call for additional airing."
+    "reason_confirming": "The recommendation stays in effect until another reading confirms the change.",
+    "hourly_neutral": "The current readings do not call for additional airing.",
+    "notify_test_title": "Fresh Air Assistant · Test",
+    "notify_test_body": "This is a test notification. No action is needed.",
+    "ui_editor_card_scale": "Card size",
+    "ui_editor_font_scale": "Text size",
+    "ui_editor_icon_scale": "Icon size",
+    "ui_editor_stripe": "Status stripe width",
+    "ui_editor_frame": "Frame when expanded",
+    "ui_editor_tint": "Subtle status background",
+    "ui_editor_value_first": "Value first",
+    "ui_editor_highlight": "Emphasize decisive readings",
+    "ui_editor_show_hint": "Show usage tip",
+    "ui_editor_reason_detail": "Explanation length",
+    "ui_editor_full": "In depth",
+    "ui_editor_show_window_count": "Number of open windows",
+    "ui_editor_priority": "Sort by need for action",
+    "ui_editor_summary": "Summary per installation",
+    "ui_editor_area_icons": "Show area icons",
+    "ui_editor_show_windows": "Show open-window periods",
+    "ui_editor_window_opacity": "Shading intensity",
+    "ui_editor_export": "Export current history as CSV",
+    "ui_editor_export_empty": "No history loaded for this selection yet.",
+    "ui_history_day": "History date",
+    "ui_history_open_period": "Window open",
+    "ui_history_time_csv": "Timestamp (UTC)",
+    "ui_history_name_csv": "Measurement",
+    "ui_history_value_csv": "Value",
+    "ui_history_unit_csv": "Unit",
+    "ui_metric_co2_delta": "CO₂ difference indoors − outdoors",
+    "ui_overview_act": "Action needed",
+    "ui_overview_watch": "Monitor",
+    "ui_overview_rest": "No airing needed",
+    "ui_overview_protect": "Safety lock",
+    "ui_overview_uncertain": "Assessment pending",
+    "ui_explain_factors": "The assessment includes {factors}.",
+    "ui_explain_limit": "Weather conditions limit ventilation due to {factors}.",
+    "ui_editor_reason_compact": "Compact",
+    "ui_explain_factor": "The recommendation reflects {factor}.",
+    "ui_explain_co2_active": "Indoor CO₂ is elevated.",
+    "ui_explain_co2_confirmation": "A small drop needs a second reading for confirmation.",
+    "ui_explain_co2": "Once CO₂ reaches {high} ppm, the higher demand remains until it drops below {low} ppm.",
+    "ui_explain_moisture": "The drier outdoor air can remove moisture from the room.",
+    "ui_explain_cool": "Outside air can cool the room towards the target temperature.",
+    "ui_explain_warm": "Outside air can warm the room towards the target temperature.",
+    "ui_explain_stalled": "Absolute humidity is no longer falling enough. The room can still be too humid after closing.",
+    "ui_explain_lock": "Protection takes priority over airing. Other readings cannot override the safety lock.",
+    "ui_explain_brief": "The temperature difference means airing for longer would cool the room too much.",
+    "ui_source_backup": "Fallback source"
   }
 }

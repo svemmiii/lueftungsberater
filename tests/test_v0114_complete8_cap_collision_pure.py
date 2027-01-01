@@ -1,4 +1,4 @@
-"""COMPLETE(8): duplicate CAP identifiers across auto and manual cannot drop protection."""
+"""duplicate CAP identifiers across auto and manual cannot drop protection."""
 from __future__ import annotations
 
 import asyncio

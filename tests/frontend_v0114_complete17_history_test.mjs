@@ -99,7 +99,7 @@ const html=trace.shadowRoot.innerHTML;
 assert.match(html,/Jetzt lüften/);
 console.log('PASS: _refresh end-to-end mocked Recorder unavailable and decision colors');
 
-// COMPLETE(24): Recorder remains readable with a registered but currently
+// Recorder remains readable with a registered but currently
 // absent advisor; room discovery retries after HA startup and notices new rooms.
 {
   const offline=new ctx.HistoryCard();
@@ -146,7 +146,7 @@ console.log('PASS: _refresh end-to-end mocked Recorder unavailable and decision 
 }
 console.log('PASS: recorder without live advisor, room-list WS retry and later room additions');
 
-// COMPLETE(28) Recorder -> display: index and parts scales must survive while
+// Recorder -> display: index and parts scales must survive while
 // old incompatible mass values remain gaps, never a continuous false graph.
 const variantCard=new ctx.HistoryCard();
 const t=Date.now();
@@ -176,7 +176,7 @@ console.log('PASS: VOC index and NO2 parts are displayed with correct Recorder u
 
 assert.equal(variantCard._convertHistoryUnit(151,'VOC Index','Index'),151,'ordinal VOC index aliases use one scale');
 
-// COMPLETE(30): unknown-to-unknown units are NOT proof of a common scale.
+// unknown-to-unknown units are NOT proof of a common scale.
 assert.equal(variantCard._convertHistoryUnit(42,'',''),null,
   'two missing units cannot establish that values are comparable');
 const unknownSamples=variantCard._parseHistorySamples([
@@ -190,7 +190,7 @@ console.log('PASS: unknown Recorder units do not silently become comparable');
 assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
   'explicitly unknown Recorder unit tokens are not comparable either');
 
-// COMPLETE(31): existing opt-ins must be retried if the platform never created
+// existing opt-ins must be retried if the platform never created
 // their entities. A wrong-unit numeric state cannot block helper activation.
 {
  const retry=new ctx.HistoryCard();
@@ -207,12 +207,12 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
    entity_id:id,state:'43',attributes:{unit_of_measurement:'µg/m³'},last_updated:new Date(Date.now()-60000).toISOString()
  }]:[]);
  await retry._refresh();
- assert.equal(attempts,1,'a wrong-unit numeric state does not count as usable history');
+ assert.equal(attempts,0,'Only the backend repairs persisted sensors');
  await retry._refresh();
- assert.equal(attempts,1,'recent submitted registration is debounced');
+ assert.equal(attempts,0,'Only the backend repairs persisted sensors');
  retry._enableRequested.set('sensor.retryroom:r:co2_in',Date.now()-91000);
  await retry._refresh();
- assert.equal(attempts,2,'persisted opt-in without a helper must be retryable');
+ assert.equal(attempts,0,'Only the backend repairs persisted sensors');
  // Even if HA created a registry row, the corresponding live entity can fail
  // to materialize. After the grace period a privileged card may repair it.
  retry._hass.callWS=async ({type,metrics})=>{
@@ -225,10 +225,10 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
  retry._helperMissingSince.set('sensor.retryroom:r:co2_in', Date.now()-91000);
  retry._enableRequested.set('sensor.retryroom:r:co2_in', Date.now()-91000);
  await retry._refresh();
- assert.equal(attempts,3,'registered-but-not-live helper can be reconciled');
+ assert.equal(attempts,0,'Only the backend repairs persisted sensors');
 }
 
-// COMPLETE(32): The last Recorder state immediately before the requested
+// The last Recorder state immediately before the requested
 // window is a known boundary state, unless a later outage invalidated it.
 {
   const start=Date.parse('2026-10-13T12:00:00Z');
@@ -250,7 +250,7 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
   const restored=card._parseHistorySamples([row(-2000,'unavailable'),row(60000,'760')],start,start+3600000,metric);
   assert.equal(restored.length,1);
   assert.equal(restored[0].t,start+60000);
-  console.log('PASS COMPLETE32: Recorder initial-state carry-forward, real outage and unit safety');
+  console.log('PASS Recorder initial-state carry-forward, real outage and unit safety');
 }
 
 // A deliberately disabled helper stays readable in Recorder, but must never
@@ -273,10 +273,10 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
   card._getHistory=async(ids)=>ids.map(id=>[]);
   await card._refresh();
   assert.ok(!ws.some(x=>x.endsWith('/history_enable')),'disabled helpers must not trigger repair');
-  console.log('PASS COMPLETE32: deliberately disabled history entities cause no repair requests');
+  console.log('PASS deliberately disabled history entities cause no repair requests');
 }
 
-// COMPLETE(35): prefer the durable helper even when a raw sensor still has
+// prefer the durable helper even when a raw sensor still has
 // one old valid point, and keep the early raw prefix as its own source era.
 {
   const c35=new ctx.HistoryCard();
@@ -307,7 +307,7 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
   const plotted=c35._plotSamples(points,now-24*3600000,now);
   assert.equal(plotted.at(-1).v,1250,'last valid state remains visible at the right edge');
 }
-// COMPLETE(35): raw sources marked for daily purge always need opted-in helper.
+// raw sources marked for daily purge always need opted-in helper.
 {
   const c35=new ctx.HistoryCard();
   c35._config={entity:'sensor.room',hours:24,metrics:['co2_in']};
@@ -321,7 +321,7 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
   }};
   c35._getHistory=async ids=>ids.map(id=>id==='sensor.raw'?[{entity_id:id,state:'750',last_updated:new Date().toISOString(),attributes:{unit_of_measurement:'ppm'}}]:[]);
   await c35._refresh();
-  assert.ok(requested.includes('co2_in'),'transient raw Recorder state must not disable durable helper opt-in');
+  assert.deepEqual(requested,[], 'no preview opt-in when raw states are transient');
 }
 {
   const c35=new ctx.HistoryCard();
@@ -338,9 +338,9 @@ assert.equal(variantCard._convertHistoryUnit(42,'unknown','unknown'),null,
   const interrupted=c35._plotSamples([{t:0,v:21},{t:60000,v:null},{t:3*3600000,v:22}],0,4*3600000);
   assert.equal(new Set(interrupted.map(x=>x.segment)).size,2,'explicit unavailable still separates segments');
 }
-console.log('PASS COMPLETE35: durable helper, purge-aware activation, steady-state duration and locked recommendation');
+console.log('PASS durable helper, purge-aware activation, steady-state duration and locked recommendation');
 
-// COMPLETE(36): A known unavailable state is a real recorded helper event,
+// A known unavailable state is a real recorded helper event,
 // even when its timeline contains no numeric samples. Older raw readings
 // cannot conceal the outage or be projected through it.
 {
@@ -381,10 +381,10 @@ console.log('PASS COMPLETE35: durable helper, purge-aware activation, steady-sta
   assert.equal(initial.length,1);
   assert.equal(initial[0].v,null);
   assert.equal(initial[0].t,start);
-  console.log('PASS COMPLETE36: helper-only outages and pre-window outage boundaries');
+  console.log('PASS helper-only outages and pre-window outage boundaries');
 }
 
-// COMPLETE(36): Target/setpoint history is a piecewise constant HA state, not
+// Target/setpoint history is a piecewise constant HA state, not
 // a physical temperature ramp. Keep every step through duration filtering.
 {
   const start=Date.now()-4*3600000;
@@ -410,10 +410,10 @@ console.log('PASS COMPLETE35: durable helper, purge-aware activation, steady-sta
   const split=card36._plotSamples([{t:start,v:21},{t:start+hour,v:null},{t:start+3*hour,v:22}],start,start+4*hour,1200,true);
   assert.ok(new Set(split.map(p=>p.segment)).size===2,'actual outage remains a separate segment');
   assert.ok(split.some(p=>p.t===start+hour && p.v===21),'old setpoint ends exactly at the outage');
-  console.log('PASS COMPLETE36: true step curve, duration anchors, gap and transition preservation');
+  console.log('PASS true step curve, duration anchors, gap and transition preservation');
 }
 
-// COMPLETE(37): a repeated unknown/unavailable report must never extend the
+// a repeated unknown/unavailable report must never extend the
 // preceding setpoint beyond the FIRST outage. The cursor and SVG must agree.
 {
   const h=3600000,start=Date.now()-4*h;
@@ -435,7 +435,7 @@ console.log('PASS COMPLETE35: durable helper, purge-aware activation, steady-sta
   assert.equal(c._plotSamples(values,start,start+4*h,1200,true).filter(p=>p.segment===0).at(-1).t,start+h);
 }
 
-// COMPLETE(37): a 30-day request needs a helper when the integration purges
+// a 30-day request needs a helper when the integration purges
 // a retained 20-day raw timeline; a 24-hour request alone does not.
 for(const hours of [24,720]) {
   const c=new ctx.HistoryCard();
@@ -450,7 +450,7 @@ for(const hours of [24,720]) {
   }};
   c._getHistory=async ids=>ids.map(id=>id==='sensor.absolute'?[{entity_id:id,state:'9.1',last_updated:new Date(Date.now()-2000).toISOString(),attributes:{unit_of_measurement:'g/m³'}}]:[]);
   await c._refresh();
-  assert.equal(requests.includes('absolute_in'),hours===720,
-    `helper for 20-day raw absolute humidity at ${hours}h`);
+  assert.equal(requests.includes('absolute_in'),false,
+    `no preview writes for 20-day raw absolute humidity at ${hours}h`);
 }
-console.log('PASS COMPLETE37: repeated outage, setpoint SVG and 20/30-day helper selection');
+console.log('PASS repeated outage, setpoint SVG and 20/30-day helper selection');

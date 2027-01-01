@@ -1,8 +1,4 @@
-"""Narrow Home Assistant compatibility helpers.
-
-Keep intentional private-API workarounds in one place so a future Home
-Assistant change is easy to detect, test and remove.
-"""
+"""Home Assistant compatibility helpers."""
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry

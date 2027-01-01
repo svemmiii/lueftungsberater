@@ -108,6 +108,8 @@ class RoomInput:
     co2_high_load: bool = False
     co2_trend_ppm_per_min: float | None = None
     co2_minutes_to_2000: float | None = None
+    # Separate from raw air quality and from a running airing session.
+    co2_high_band: bool | None = None
 
 
 @dataclass(slots=True)

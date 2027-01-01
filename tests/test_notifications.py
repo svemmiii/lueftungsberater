@@ -359,7 +359,7 @@ async def test_hazard_fingerprint_resets_when_hazard_ends_while_window_stays_ope
     )
     monkeypatch.setattr(
         "custom_components.lueftungsberater.notifications._room_window_state",
-        lambda *_args: ["Living"],
+        lambda *_args: (["Living"], False, True),
     )
     enabled = {NOTIFY_TRIGGER_AIR_DANGER}
 

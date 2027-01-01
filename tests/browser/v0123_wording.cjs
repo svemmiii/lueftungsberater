@@ -58,7 +58,7 @@ const input = JSON.parse(fs.readFileSync(0, "utf8"));
             const node=dom.querySelector(".facts .lb-missing");
             if(Boolean(node)!==(value===null))throw Error("Missing status "+[profile,step,value,dom.querySelector(".facts")?.innerHTML]);
             if(node){
-              if(!node.getClientRects().length || getComputedStyle(node).textDecorationStyle!=="dotted")
+              if(!node.getClientRects().length || getComputedStyle(node).textDecorationStyle!=="dashed")
                 throw Error("Technical hint hidden");
               missing++;
             }
