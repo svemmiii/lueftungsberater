@@ -455,6 +455,9 @@ class HistoryRoomSensor(LueftungsberaterRoomEntity, SensorEntity):
             result = {"history_metric": self.metric, "history_room": self.subentry.subentry_id}
             if self.metric == "surface_humidity":
                 result["history_revision"] = 2
+            elif self.metric.endswith("_out") and self.metric != "absolute_out":
+                # Direct observations live in their own Recorder series.
+                result["history_source"] = "room_helper"
             return result
         result = self.snapshot.result if self.snapshot else None
         if result is None:

@@ -851,6 +851,7 @@ def _history_room_attributes(hass, entry, room, entity_id: str) -> dict:
 
     state = hass.states.get(entity_id)
     attrs = dict(state.attributes or {}) if state else {}
+    attrs.pop("_local_history", None)
     room_data = room.data
     manual = entry.data.get("manual_outdoor")
     manual = manual if isinstance(manual, dict) else entry.data
@@ -1324,7 +1325,10 @@ def websocket_history_metrics(hass, connection, msg) -> None:
     for metric in metrics:
         source = metric.get("source")
         local = attrs.get("_local_history", {}).get(metric["key"])
-        if (local and not source and _external_history(hass, registry, local) == "direct"
+        # Weather entities provide attributes, not numeric state histories.
+        if (local and (not source or source.startswith("weather."))
+                and local.startswith(("sensor.", "number.", "input_number."))
+                and _external_history(hass, registry, local) == "direct"
                 and connection.user.permissions.check_entity(local, POLICY_READ)):
             metric["history_source"] = local
         if source and "recorder" in getattr(getattr(hass, "config", None), "components", ()):
@@ -1334,7 +1338,7 @@ def websocket_history_metrics(hass, connection, msg) -> None:
             recording = _external_history(hass, registry, source, hours)
             if recording:
                 metric["recording"] = recording
-        direct = source or metric.get("history_source")
+        direct = metric.get("history_source") or source
         if (tracker and direct and metric.get("recording") != "excluded"
                 and connection.user.permissions.check_entity(direct, POLICY_READ)):
             tracker.apply(metric, room.subentry_id, direct, hass.states.get(direct), registry)

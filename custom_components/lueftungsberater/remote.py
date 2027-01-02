@@ -15,7 +15,7 @@ from aiohttp.abc import AbstractResolver, ResolveResult
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
@@ -514,13 +514,16 @@ async def async_get_or_create_remote_coordinator(
     if coordinator is not None:
         return coordinator
 
-    # Never publish a half-initialized coordinator. A failed first refresh can
-    # trigger ConfigEntry retry/reauth and Home Assistant will shut down the
-    # temporary coordinator through the ConfigEntry lifecycle. Keeping that
-    # object in our own cache would make the retry reuse an already-shutdown
-    # coordinator whose future refreshes are ignored.
     coordinator = LueftungsberaterRemoteCoordinator(hass, entry)
-    await coordinator.async_config_entry_first_refresh()
+    if getattr(hass, "state", None) in (CoreState.not_running, CoreState.starting):
+        # A saved peer may be offline. Never serve a snapshot until it responds.
+        coordinator.data = RemoteData(available=False)
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(),
+            f"Lüftungsassistent initial remote refresh {entry.entry_id}", eager_start=False,
+        )
+    else:
+        await coordinator.async_config_entry_first_refresh()
     store[entry.entry_id] = coordinator
     return coordinator
 

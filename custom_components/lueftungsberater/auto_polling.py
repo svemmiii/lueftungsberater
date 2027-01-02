@@ -126,6 +126,7 @@ class AutomaticPolling:
 
     def __init__(self, hass, entry, publish):
         self.hass, self.entry, self.publish = hass, entry, publish
+        self.initial_warning_ready = None
         self.pacer = RequestPacer(async_get_clientsession(hass))
         self.location = None
         self.tasks = {}
@@ -381,14 +382,34 @@ class AutomaticPolling:
         session = self.pacer.job(name, PERIODS[name], deadline or self.pacer.clock() + PERIODS[name],
                                  bootstrap=bootstrap, urgent=name == "warnings")
         ok = False
+        last_condition = None
+
+        def current():
+            return not self.stopping and generation == self.generation and location == self.location
+
+        async def publish_result():
+            nonlocal last_condition
+            if not current():
+                return
+            if self.ready:
+                await self.publish()
+            elif self.initial_warning_ready is not None:
+                # A station can report hail before the remaining fields arrive.
+                # The outside coordinator keeps the startup barrier in place.
+                condition = state.weather.condition if state.weather else None
+                if name == "warnings" or (
+                    name in ("observations", "forecast") and condition != last_condition
+                ):
+                    await self.initial_warning_ready()
+                    last_condition = condition
+
         async def progress(part_result):
-            if generation != self.generation:
+            if not current():
                 return
             state.part_data[name] = part_result
             state.part_updated_at[name] = started
             await self._compose(state)
-            if self.ready and not self.stopping:
-                await self.publish()
+            await publish_result()
         try:
             if name == "warnings":
                 result = await ap._fetch_auto_warning(self.hass, session, location, location.country, state)
@@ -454,7 +475,7 @@ class AutomaticPolling:
                 if not ap._usable_forecast(points, dt_util.utcnow(), dt_util.utcnow()):
                     raise ValueError("incomplete_forecast_response")
                 ap._record_forecast_result(state, points, dt_util.utcnow(), None, self.entry.title)
-            if generation != self.generation:
+            if not current():
                 return False
             if name != "warnings":
                 state.part_data[name] = result
@@ -462,6 +483,8 @@ class AutomaticPolling:
                 if ok:
                     state.part_updated_at[name] = dt_util.utcnow()
                 await self._compose(state)
+                if not current():
+                    return False
             if name == "air_model" and 0 < len(state.air_model.missing) < len(FIELDS):
                 state.part_errors[name] = "partial_response"
             elif ok:
@@ -471,7 +494,7 @@ class AutomaticPolling:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            if generation != self.generation:
+            if not current():
                 return False
             if name == "air_model":
                 state.air_model.failed(keys, started)
@@ -500,8 +523,7 @@ class AutomaticPolling:
                           "last_success": state.part_updated_at[key].isoformat() if key in state.part_updated_at else None,
                           "error": state.part_errors.get(key)}
                     for key, value in state.part_attempted_at.items()}}
-        if self.ready and generation == self.generation and not self.stopping:
-            await self.publish()
+        await publish_result()
         return ok
 
     async def _compose(self, state):

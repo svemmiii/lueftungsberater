@@ -1,5 +1,18 @@
 # Änderungen
 
+## v0.13.1 – Alpha
+
+- Die Historienkarte wird beim Start unabhängig von der Recorder-Wartung aktiviert. Gespeicherte Messreihen und Entitäts-IDs bleiben erhalten.
+- Die Wartung läuft nach dem Start von Home Assistant im Hintergrund. Beim Neuladen endet die bisherige Aufgabe.
+- Bei abgebrochener Einrichtung werden bereits angelegte Laufzeitressourcen wieder freigegeben.
+- Beim Kaltstart laufen externe Erstabrufe im Hintergrund. Bis die Daten vorliegen, bleiben bestätigte Sperren erhalten und es gibt keine vorzeitige Öffnungsempfehlung.
+- Eine bestätigte Hagelmeldung wirkt beim Start sofort, auch wenn noch Luftdaten fehlen. Eine leere Warnliste löst keine zweite Meldung zur selben Wettergefahr aus.
+- Bei Zeitüberschreitungen der manuellen Wetter- und NINA-Dienste sowie nach einem vorübergehenden Fehler der lokalen Gebietsdaten versucht die Integration den Abruf selbstständig erneut.
+- Fehlende Dashboarddateien unterbrechen die Aufzeichnung anderer Karten nicht. Die automatische Bereinigung pausiert während der unvollständigen Prüfung.
+- Die Historienkarte behält lokale Außenwerte beim Wechsel zur manuellen Wetterquelle und berücksichtigt ältere Helferkopien auch am Beginn eines kürzeren Zeitraums.
+- Der CSV-Export zeigt an, ob er den Zeitraum der Dashboardkarte oder der Vorschau verwendet. Bei uneindeutiger Zuordnung erklärt der Editor, warum der Export gesperrt bleibt.
+- Bei Außenwerten fassen Diagramm, Cursor und CSV erkennbare Kopien älterer Historienhelfer zusammen. Die gespeicherten Messungen bleiben unverändert.
+
 ## v0.13.0 – Alpha
 
 - Karten, Text und Symbole einzeln skalieren. Sortierung per Maus oder durch längeres Halten am Griff anpassen.

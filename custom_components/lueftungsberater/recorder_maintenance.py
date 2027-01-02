@@ -1,6 +1,7 @@
 """Recorder maintenance for Lüftungsassistent entities."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Iterable
 
@@ -431,14 +432,10 @@ async def async_purge_recorder_history(
     Retention is a request, never proof of ownership. Leave timelines
     without verifiable history markers to Home Assistant's own retention.
     """
+    await async_retry_orphaned_recorder_indexes(hass)
     if not hass.services.has_service(_RECORDER_DOMAIN, _PURGE_SERVICE):
         _LOGGER.debug("Recorder purge_entities is unavailable; skipping retention")
         return
-
-    # Retry recorder indexes belonging to entries which were already removed.
-    # This makes the cleanup survive Home Assistant restarts as long as the
-    # integration is loaded again (or another Lüftungsassistent entry remains).
-    await async_retry_orphaned_recorder_indexes(hass)
 
     if entry_ids is None:
         state = hass.data.get(DOMAIN, {}).get(DATA_RECORDER_RETENTION, {})
@@ -466,27 +463,25 @@ async def async_purge_recorder_history(
 
 
 @callback
+def recorder_maintenance_lock(hass: HomeAssistant) -> asyncio.Lock:
+    """Serialize startup and daily work on the shared orphan index."""
+    return hass.data.setdefault(DOMAIN, {}).setdefault("recorder_maintenance_lock", asyncio.Lock())
+
+
+async def _async_daily_retention(hass: HomeAssistant) -> None:
+    async with recorder_maintenance_lock(hass):
+        await async_purge_recorder_history(hass)
+
+
+@callback
 def async_register_recorder_retention(
     hass: HomeAssistant,
     entry: ConfigEntry,
 ):
     """Register one domain-wide daily purge and return an unload callback."""
     domain_data = hass.data.setdefault(DOMAIN, {})
-    state = domain_data.setdefault(
-        DATA_RECORDER_RETENTION,
-        {"entry_ids": set(), "unsub": None, "task": None, "orphan_task": None},
-    )
-    entry_ids: set[str] = state["entry_ids"]
-    entry_ids.add(entry.entry_id)
-    state.setdefault("task", None)
-    orphan_task = state.setdefault("orphan_task", None)
-    if orphan_task is None or orphan_task.done():
-        state["orphan_task"] = hass.async_create_background_task(
-            async_retry_orphaned_recorder_indexes(hass),
-            "Lüftungsassistent Recorder orphan cleanup",
-        )
-
-    if state["unsub"] is None:
+    state = domain_data.get(DATA_RECORDER_RETENTION)
+    if state is None:
 
         @callback
         def _run_daily(_now) -> None:
@@ -500,20 +495,22 @@ def async_register_recorder_retention(
             # it to Home Assistant itself so unloading one of several entries
             # cannot cancel the shared daily run.
             current["task"] = hass.async_create_background_task(
-                async_purge_recorder_history(hass),
+                _async_daily_retention(hass),
                 "Lüftungsassistent Recorder retention",
             )
 
         # Recorder's own nightly maintenance is scheduled around 04:12.
         # Run later so we do not intentionally queue our targeted purge at the
         # same time.
-        state["unsub"] = async_track_time_change(
+        unsub = async_track_time_change(
             hass,
             _run_daily,
             hour=_PURGE_HOUR,
             minute=_PURGE_MINUTE,
             second=0,
         )
+        state = domain_data[DATA_RECORDER_RETENTION] = {"entry_ids": set(), "unsub": unsub, "task": None}
+    state["entry_ids"].add(entry.entry_id)
 
     @callback
     def _unregister() -> None:
@@ -528,9 +525,6 @@ def async_register_recorder_retention(
         task = current.get("task")
         if task is not None and not task.done():
             task.cancel()
-        orphan_task = current.get("orphan_task")
-        if orphan_task is not None and not orphan_task.done():
-            orphan_task.cancel()
         hass.data.get(DOMAIN, {}).pop(DATA_RECORDER_RETENTION, None)
 
     return _unregister

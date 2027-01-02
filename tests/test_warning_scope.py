@@ -123,6 +123,7 @@ def coordinator(hass, monkeypatch):
     instance.hass = hass
     instance.entry = SimpleNamespace(entry_id="sample")
     instance._started = True
+    instance._awaiting_manual = False
     instance._manual_task = None
     instance._manual_starting = instance._manual_pending = instance._nina_retry = False
     instance._create_background_task = lambda coro, name: asyncio.create_task(coro, name=name, eager_start=True)

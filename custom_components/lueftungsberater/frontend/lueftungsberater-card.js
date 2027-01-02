@@ -1,4 +1,4 @@
-import LB_ENGLISH from "./english.js?v=0.13.0";
+import LB_ENGLISH from "./english.js?v=0.13.1";
 // Match the existing missing-value style, including linked values in
 // independent shadow roots. Keep headings, valid measurements and alerts intact.
 const LB_TECHNICAL_STYLE = `
@@ -3900,6 +3900,14 @@ function lbCalendarDay(hass,iso,now=Date.now()){
 }
 
 const LB_HISTORY_VIEWS=new WeakMap();
+const LB_HISTORY_EDITORS=new WeakMap();
+function lbNotifyHistoryEditors(card){
+  const hass=card._hass;
+  if (!hass) return;
+  for (const editor of LB_HISTORY_EDITORS.get(hass.connection||hass)||[]) {
+    editor._showExportRange();
+  }
+}
 function lbViewKey(config){
   const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==="object"
     ?Object.fromEntries(Object.keys(value).sort().map(k=>[k,ordered(value[k])])):value;
@@ -3914,7 +3922,10 @@ function lbTrackView(card,remove=false){
   if(!views){views=new Set();LB_HISTORY_VIEWS.set(owner,views);}
   if(card._lbViews&&card._lbViews!==views)card._lbViews.delete(card);
   card._lbViews=views;
-  if(remove)views.delete(card);else views.add(card);
+  if (remove ? views.delete(card) : !views.has(card)) {
+    if (!remove) views.add(card);
+    lbNotifyHistoryEditors(card);
+  }
 }
 function lbHistoryOwner(row,room,key){
   const attrs=row.attributes;
@@ -3962,40 +3973,110 @@ function lbCsv(card,keys){
   rows.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
   return "\uFEFF"+[header,...rows].map(row=>row.map(escape).join(";")).join("\r\n")+"\r\n";
 }
-function lbHistoryView(editor) {
-  const hass=editor._hass;
-  if(!hass)return null;
-  const matching=[...(LB_HISTORY_VIEWS.get(hass.connection||hass)||[])].filter(c=>
-    c.isConnected&&c._viewKey===lbViewKey(editor._config));
-  const identity=matching.filter(c=>c._config===editor._config||
-    (editor._inputConfig&&c._inputConfig===editor._inputConfig));
-  const candidates=identity.length?identity:matching;
-  return candidates.length===1?candidates[0]:null;
+function lbEditDialog(node) {
+  for (let el=node; el; el=el.parentNode || el.host) {
+    if (el.localName==="hui-dialog-edit-card") return el;
+  }
+  return null;
 }
-function lbExport(editor){
+
+function lbHistoryTarget(editor) {
   const hass=editor._hass;
-  const current=lbHistoryView(editor);
-  // A sibling may already match the new configuration while HA still
-  // applies it to the edited card. Never borrow that sibling's date.
-  if(!current)return false;
-  if(editor._pendingKey){
-    if(editor._pendingKey!==current._viewKey)return false;
+  const missing={error:"export_missing"}, ambiguous={error:"export_ambiguous"};
+  if (!hass || !editor._config?.entity) return missing;
+  const key=lbViewKey(editor._config);
+  const dialog=lbEditDialog(editor);
+  const saved=dialog?._params?.cardConfig;
+  const dashboards=[], previews=[];
+  for (const card of LB_HISTORY_VIEWS.get(hass.connection||hass)||[]) {
+    if (!card.isConnected || card._viewKey!==key || card._hass.user?.id!==hass.user?.id) continue;
+    const owner=lbEditDialog(card);
+    if (owner && owner!==dialog) continue;
+    if (owner || (!dialog && card.preview===true)) previews.push(card);
+    else dashboards.push(card);
+  }
+  const exact=card=>card._config===editor._config ||
+    Boolean(editor._inputConfig && card._inputConfig===editor._inputConfig);
+  const originals=saved ? dashboards.filter(c=>c._inputConfig===saved) : [];
+  const matches=originals.length ? originals : dashboards.filter(exact);
+  const cards=matches.length ? matches : dashboards;
+  const owned=previews.filter(exact);
+  // Outside the HA dialog, only the shared input identifies a preview.
+  const candidates=owned.length || (!dialog && editor._inputConfig) ? owned : previews;
+  const preview=candidates[0];
+  const editing=editor._usePreview || editor._pendingKey || dialog?._params?.isNew ||
+    (saved && lbViewKey(saved)!==key);
+  if (editing && !preview && (dialog || editor._usePreview)) return missing;
+  if (preview && (editing || preview._periodChosenAt || !cards.length)) {
+    if (candidates.length===1) return {view:preview,preview:true};
+    // Flat hosts can flag both instances as previews. Only the very same
+    // input may be paired, and identical ranges still need equal export rows.
+    if (dialog || candidates.length!==2 || owned.length!==2 || dashboards.length) return ambiguous;
+    const chosen=owned.filter(c=>c._periodChosenAt);
+    if (chosen.length===1) return {view:chosen[0],preview:true};
+    const [a,b]=owned;
+    if (a._day!==b._day || a._config.hours!==b._config.hours ||
+        a._roomId!==b._roomId || lbDisplayTimeZone(a._hass)!==lbDisplayTimeZone(b._hass)) return ambiguous;
+    return {view:a,other:b,preview:true};
+  }
+  if (cards.length>1) return ambiguous;
+  if (!cards.length) return missing;
+  if (!matches.length && !editor._pendingKey && editor._inputConfig && cards[0]._inputConfig) {
+    if (preview && (dialog || owned.length===1)) return {view:preview,preview:true};
+    return missing;
+  }
+  return {view:cards[0]};
+}
+
+function lbHistoryView(editor) {
+  return lbHistoryTarget(editor).view||null;
+}
+
+function lbExportIssue(editor, target) {
+  const {view,other,preview,error}=target;
+  if (error) return error;
+  if (editor._pendingKey) {
     const prior=editor._pendingView;
-    if(prior!==current){
-      // A replacement may take over only once the old element is gone
-      // and HA passes this editor's exact configuration to the new one.
-      if(prior?.isConnected || !editor._inputConfig || current._inputConfig!==editor._inputConfig)return false;
+    if (view._viewKey!==editor._pendingKey) return "export_missing";
+    const boundPreview=preview && (lbEditDialog(view) || view._inputConfig===editor._inputConfig);
+    if (!boundPreview && view!==prior &&
+        (prior?.isConnected || !editor._inputConfig || view._inputConfig!==editor._inputConfig)) {
+      return "export_missing";
     }
   }
-  if(current._loading||!current._exportReady)return false;
+  for (const card of other ? [view,other] : [view]) {
+    const attrs=editor._hass.states?.[editor._config.entity]?.attributes;
+    if (card._historyGap || (attrs?.room_id && card._roomId && attrs.room_id!==card._roomId) ||
+        lbDisplayTimeZone(card._hass)!==lbDisplayTimeZone(editor._hass) ||
+        (card._day && !lbCalendarDay(card._hass,card._day))) return "export_missing";
+    if (card._hass.connected===false || card._exportFailed) return "export_failed";
+    if (card._loading || !card._exportReady) return "export_loading";
+    if (card._roomPending) return "export_missing";
+    if (card._historyFetchFailed?.size && card._selected().some(key=>
+      card._sourceIds?.get(key)?.some(id=>card._historyFetchFailed.has(id)))) return "export_failed";
+  }
+  return null;
+}
+
+function lbExport(editor) {
+  const target=lbHistoryTarget(editor);
+  const {view,other}=target;
+  editor._exportProblem=lbExportIssue(editor,target);
+  if (editor._exportProblem) return false;
+  const csv=lbCsv(view,editor._config.metrics);
+  if (other && lbCsv(other,editor._config.metrics)!==csv) {
+    editor._exportProblem="export_ambiguous";
+    return false;
+  }
+  if (!csv) {
+    editor._exportProblem="export_empty";
+    return false;
+  }
   editor._pendingView=null;
   editor._pendingKey=null;
-  if(current._day&&!lbCalendarDay(hass,current._day))return false;
-  const csv=current?lbCsv(current,editor._config.metrics):"";
-  if(!csv)return false;
   const link=document.createElement("a");
   link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
-  link.download="lueftungsassistent-"+(current._day||lbDayFormatter(hass)(current._start))+".csv";
+  link.download="lueftungsassistent-"+(view._day||lbDayFormatter(view._hass)(view._start))+".csv";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   return true;
@@ -4067,6 +4148,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     }
     this._inputConfig=config;
     this._viewKey=lbViewKey(config||{});
+    this._exportFailed=false;
     this._exportReady=false;
     this._periods=[];
     if(Array.isArray(config?.metrics)){
@@ -4391,11 +4473,18 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       const converted=number!==null && metric
         ?this._convertHistoryUnit(number,row.attributes?.unit_of_measurement,metric.unit,metric.key)
         :number;
-      return {t:Date.parse(row.last_updated||row.last_changed),v:converted,
+      const point={t:Date.parse(row.last_updated||row.last_changed),v:converted,
         // Keep the Recorder's original value alongside its plotting value.
         raw:number!==null?String(row.state).trim():null,
         rawUnit:number!==null?String(row.attributes?.unit_of_measurement??''):null,
         invalidUnit:number!==null && metric!==null && converted===null};
+      const attrs=row.attributes;
+      if(owner && metric?.key?.endsWith("_out") && attrs?.history_room===owner && attrs.history_metric===metric.key
+          && !attrs.source_entity_id && !attrs.source){
+        if(!attrs.history_source)point.mirrorCandidate=true;
+        if(row.state==="unknown" && (!attrs.history_source || attrs.history_source==="room_helper"))point.helperUnknown=true;
+      }
+      return point;
     }).filter(point=>Number.isFinite(point.t)&&point.t<=end)
       .sort((a,b)=>a.t-b.t);
     const visible=parsed.filter(point=>point.t>=start);
@@ -4426,8 +4515,12 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     // authoritative even when it predates the visible window. Ordinary raw
     // sources retain their historical behavior (no synthetic outage rows).
     if(preceding && (Number.isFinite(preceding.v) || keepOutageAtStart)
-        && !visible.some(point=>point.t===start))
-      visible.unshift({...preceding,t:start,carriedFrom:preceding.t});
+        && !visible.some(point=>point.t===start)){
+      const carry={...preceding,t:start,carriedFrom:preceding.t};
+      const initial=this._historyCache?.get(rows[0]?.entity_id)?.initialAt;
+      if(preceding.t===(initial??start-1))carry.initialState=true;
+      visible.unshift(carry);
+    }
     if(raw && metric && parsed.length===rows.length && visible.length){
       this._rowViews.set(visible,{rows:raw.rows,key:metric.key,unit:metric.unit,owner,
         offset:raw.offset+rows.length-visible.length});
@@ -4484,6 +4577,8 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     if (this._cursor !== null && (this._cursor<this._start || this._cursor>this._end)) this._returnLive();
     const checkRevision=()=>{if(revision!==this._configRevision){const error=new Error('stale history request');error.stale=true;throw error;}};
     this._loading = true;
+    this._exportFailed=false;
+    lbNotifyHistoryEditors(this);
     this._notice = null;
     if(this._needsConnectionRefresh){
       this._needsConnectionRefresh=false;
@@ -4567,10 +4662,9 @@ class LueftungsberaterHistoryCard extends HTMLElement {
           this._recorderExcluded.push(metric.source);
           continue;
         }
-        const source=metric.source || metric.history_source;
-        if (/^(sensor|number|input_number)\.[\w]+$/.test(source||'')) {
-          toRead.set(key,source);
-        }
+        const source=[metric.source,metric.history_source].find(id=>
+          typeof id==="string" && /^(sensor|number|input_number)\.\w+$/.test(id));
+        if(source)toRead.set(key,source);
       }
       // Keep a historical recommendation even before this card was installed.
       toRead.set('__advisor',this._config.entity);
@@ -4642,7 +4736,8 @@ class LueftungsberaterHistoryCard extends HTMLElement {
           metric.high = null;
         }
       }
-      this._series = new Map(selected.map(key=>{
+      const starts=[];
+      const series=new Map(selected.map(key=>{
         const metric=this._metrics.find(m=>m.key===key);
         const helperId=mirrorMap.get(key);
         const sourceId=sourceIds.get(key);
@@ -4661,7 +4756,20 @@ class LueftungsberaterHistoryCard extends HTMLElement {
         const from=Math.max(start.getTime(),assigned||0);
         const source=from>end.getTime()?[]:this._parseHistorySamples(rows,from,end.getTime(),metric);
         if (!helper.length) return [key,source];
-        if (dualSource(key) && (source.length || source.outageContext)) return [key,this._mergeOutdoorHistory(source,helper)];
+        if (dualSource(key) && (source.length || source.outageContext)) {
+          const directRecorded=metric.recording==="direct" || metric.history_source===sourceId;
+          const directActive=metric.recording==="direct" && !metric.helper_required
+            && !this._historyFetchFailed.has(sourceId) && !this._historyFetchFailed.has(helperId)
+            && (!assigned || assigned<start.getTime());
+          const a=source[0], b=helper[0];
+          if(a?.initialState && b?.initialState && a.t===b.t && a.v!==b.v
+              && Number.isFinite(a.v) && Number.isFinite(b.v) && directRecorded
+              && !this._historyFetchFailed.has(sourceId) && !this._historyFetchFailed.has(helperId)){
+            starts.push({key,source,helper,sourceId,helperId,assigned,directActive});
+            return [key,[]];
+          }
+          return [key,this._mergeOutdoorHistory(source,helper,directRecorded,directActive)];
+        }
         if (metric?.raw_retention_days>0 && source.length && !this._historyFetchFailed.has(sourceId)) {
           // Respect unavailable, unknown and invalid-unit events from the
           // authoritative raw timeline. Never interpolate gaps between sources.
@@ -4695,6 +4803,13 @@ class LueftungsberaterHistoryCard extends HTMLElement {
           merged.outageContext=helper.outageContext||source.outageContext;
         return [key,merged];
       }));
+      if(starts.length){
+        await this._resolveOutdoorStarts(starts,byId,start.getTime());
+        checkRevision();
+        for(const {key,source,helper,directActive} of starts)
+          series.set(key,this._mergeOutdoorHistory(source,helper,true,directActive));
+      }
+      this._series=series;
       if(this._historyFetchFailed.size){
         if(this._day)this._needsConnectionRefresh=true;
         const failureCount=this._historyFetchFailed.size;
@@ -4769,20 +4884,103 @@ class LueftungsberaterHistoryCard extends HTMLElement {
           this._needsConnectionRefresh=true;
           this._exportReady=false;
         }
+        this._exportFailed=true;
         console.warn('[Lüftungsassistent] History refresh failed',error);
         this._notice = lbT(this._hass, 'history.history_loading_failed_check_the_ha');
       }
     } finally {
       this._loading=false;
-      if(revision===this._configRevision)this._render();
+      if(revision===this._configRevision){
+        this._render();
+        lbNotifyHistoryEditors(this);
+      }
       if(!this._detached && (this._refreshAgain || revision!==this._configRevision)){
         this._refreshAgain=false;
         Promise.resolve().then(()=>this._refresh());
       }
     }
   }
-  _mergeOutdoorHistory(local,model) {
+  async _resolveOutdoorStarts(pairs,byId,start) {
+    // Recorder can give both preceding states the same synthetic start time.
+    // Ask once for their order, never for a new measurement.
+    const cache=this._boundaryOrder??=new WeakMap();
+    const groups=new Map();
+    const select=({source,helper},order)=>{
+      if(order!=="local")source.shift();
+      if(order!=="helper")helper.shift();
+    };
+    for(const pair of pairs){
+      const raw=byId.get(pair.sourceId)[0], mirror=byId.get(pair.helperId)[0];
+      const saved=cache.get(mirror);
+      if(saved?.raw===raw && saved.assigned===pair.assigned){
+        select(pair,saved.order);
+        continue;
+      }
+      const from=Math.max(start-24*3600000,pair.assigned||0);
+      if(!groups.has(from))groups.set(from,[]);
+      groups.get(from).push({pair,raw,mirror});
+    }
+    await Promise.all([...groups].map(async ([from,pending])=>{
+      const ids=new Set(pending.flatMap(({pair})=>[pair.sourceId,pair.helperId]));
+      const prior=new Map();
+      if(from<start){
+        const url=`history/period/${encodeURIComponent(new Date(from).toISOString())}?filter_entity_id=${encodeURIComponent([...ids].join(','))}&end_time=${encodeURIComponent(new Date(start).toISOString())}&significant_changes_only=0`;
+        try{
+          for(const rows of await lbHistoryRequest(this._hass,url)){
+            if(rows?.length)prior.set(rows[0].entity_id,rows.at(-1));
+          }
+        }catch{
+          // A missing history segment cannot establish which value was current.
+          prior.clear();
+        }
+      }
+      const timestamp=(id,row)=>{
+        const previous=prior.get(id);
+        if(!previous || previous.entity_id!==id || row.entity_id!==id || previous.state!==row.state
+            || previous.attributes?.unit_of_measurement!==row.attributes?.unit_of_measurement)return null;
+        const t=Date.parse(previous.last_updated||previous.last_changed);
+        return t>=from && t<start?t:null;
+      };
+      for(const {pair,raw,mirror} of pending){
+        const a=timestamp(pair.sourceId,raw), b=timestamp(pair.helperId,mirror);
+        const owned=attrs=>attrs?.history_room===this._roomId && attrs.history_metric===pair.key;
+        let order=null;
+        if(a!==null && b!==null && (a!==b || a>from)
+            && owned(mirror.attributes) && owned(prior.get(pair.helperId)?.attributes))
+          order=b>a?"helper":"local";
+        cache.set(mirror,{raw,assigned:pair.assigned,order});
+        select(pair,order);
+      }
+    }));
+  }
+  _mergeOutdoorHistory(local,model,directRecorded=false,directActive=false) {
     const merged=[];
+    // Older room helpers mirrored direct measurements without a source ID.
+    // Require two ordered pairs at separate times, with no intervening
+    // events. A single matching value or a short delay is inconclusive.
+    const maxMirrorLagMs=5000;
+    const paired=(i,j)=>{
+      const raw=local[i], helper=model[j];
+      return helper?.mirrorCandidate && Number.isFinite(raw?.v) && raw.v===helper.v
+        && raw.carriedFrom==null && helper.carriedFrom==null
+        && raw.rawUnit && helper.rawUnit && raw.t<=helper.t && helper.t-raw.t<=maxMirrorLagMs
+        && helper.t<(local[i+1]?.t??Infinity) && (model[j-1]?.t??-Infinity)<raw.t;
+    };
+    const pairedBeforeStart=()=>{
+      const raw=local[0],helper=model[0];
+      if(raw.carriedFrom==null || helper.carriedFrom==null || raw.t!==helper.t
+          || !helper.mirrorCandidate || !Number.isFinite(raw.v) || raw.v!==helper.v
+          || !raw.rawUnit || !helper.rawUnit)return false;
+      if(!raw.initialState && !helper.initialState){
+        const lag=helper.carriedFrom-raw.carriedFrom;
+        return lag>=0 && lag<=maxMirrorLagMs;
+      }
+      // HA replaces both earlier timestamps with the query boundary. Only
+      // trust the same change in both streams followed by helper deactivation.
+      return directActive && raw.initialState && helper.initialState
+        && raw.carriedFrom===helper.carriedFrom && raw.v!==local[1].v
+        && model[2]?.helperUnknown && model[2].t<=(local[2]?.t??Infinity);
+    };
     let i=0, j=0, active=null;
     while(i<local.length || j<model.length){
       const time=Math.min(local[i]?.t??Infinity,model[j]?.t??Infinity);
@@ -4790,9 +4988,15 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       const fallback=model[j]?.t===time ? model[j++] : null;
       let point=raw || fallback;
       let next=null;
-      if(Number.isFinite(raw?.v)){
+      if(raw?.carriedFrom!=null && fallback?.carriedFrom!=null
+          && Number.isFinite(fallback.v) && fallback.v!==raw.v && fallback.carriedFrom>raw.carriedFrom){
+        point=fallback;
+        next="model";
+      }else if(Number.isFinite(raw?.v)){
         next="local";
       }else if(Number.isFinite(fallback?.v)){
+        if(directRecorded && !raw && active==="local" && paired(i-1,j-1)
+            && (paired(i-2,j-2) || paired(i,j) || (i===2 && j===2 && pairedBeforeStart())))continue;
         point=fallback;
         next="model";
       }else if((!raw && active==="local") || (!fallback && active==="model")){
@@ -4896,6 +5100,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
         const rolloverSeed=leading && !usable(leading,id) && lastGood && firstBad
           ?{good:lastGood,outage:firstBad}:null;
         this._historyCache.set(id,{from:floor,to:endMs,rows:retained,
+          initialAt:delta?previous.initialAt:queryStart,
           outageSeed:rolloverSeed||(merge.length?previous.outageSeed:null),
           outageProbeBefore:merge.length?previous.outageProbeBefore:null});
       }
@@ -5792,6 +5997,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
       if(day&&!lbCalendarDay(this._hass,day))return;
       this._day=day||null;
       this._periodChosenAt=Date.now();
+      this._exportReady=false;
       this._returnLive();
       this._historyCache.clear();this._configRevision++;
       this._refresh();
@@ -5800,6 +6006,7 @@ class LueftungsberaterHistoryCard extends HTMLElement {
     this.shadowRoot.querySelector("[data-back-live]")?.addEventListener("click",()=>chooseDay(null));
     this.shadowRoot.querySelector('[data-range]')?.addEventListener('change',e=>{
       this._periodChosenAt=Date.now();
+      this._exportReady=false;
       this._rangeCommitted=true;
       this._config={...this._config,hours:Number(e.target.value)};
       this._configRevision++; // discard obsolete pending requests for the old range
@@ -5840,7 +6047,7 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
   }
   set hass(h){
     lbWatchLanguage(this, h);
-    this._hass=h;this._loadRooms();
+    this._hass=h;this._trackEditor();this._loadRooms();
     // Only configured-source/availability changes need a new editor render.
     // Repeated sensor measurement updates do not destroy an open color picker.
     const signature=lbProfileSignature(h) + ":" + this._metricsSignature(this._config?.entity||'');
@@ -5848,7 +6055,36 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
     this._editorStateSignature=signature;
     if(changed || !this.shadowRoot?.querySelector?.('[data-entity]'))this._render();
   }
+  _trackEditor(){
+    if(!this.isConnected || !this._hass)return;
+    const owner=this._hass.connection||this._hass;
+    let editors=LB_HISTORY_EDITORS.get(owner);
+    if(editors===this._editors && editors)return;
+    this._editors?.delete(this);
+    if(!editors)LB_HISTORY_EDITORS.set(owner,editors=new Set());
+    this._editors=editors;
+    editors.add(this);
+    this._showExportRange();
+  }
+  _showExportRange(clicked=false){
+    const range=this.shadowRoot?.querySelector?.("[data-export-range]");
+    if(!range)return;
+    const target=lbHistoryTarget(this);
+    const {view,preview}=target;
+    if (preview && view._periodChosenAt && lbEditDialog(view)) this._usePreview=true;
+    const issue=lbExportIssue(this,target);
+    const message=clicked?this._exportProblem:issue;
+    const status=this.shadowRoot.querySelector("[data-export-status]");
+    status.textContent=message?lbT(this._hass,"editor."+message):"";
+    range.textContent="";
+    if(!view || issue==="export_missing")return;
+    const label=lbT(this._hass,preview?"editor.export_preview":"editor.export_card");
+    const period=view._day||lbT(this._hass,"history.hours_short",{count:view._config.hours});
+    const zone=lbDisplayTimeZone(view._hass);
+    range.textContent=[label,period,zone].filter(Boolean).join(" · ");
+  }
   connectedCallback(){
+    this._trackEditor();
     if(!this._focusListener){
       this._focusListener=()=>{
         if(this._pendingEditorRender){
@@ -5864,6 +6100,11 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
     this._loadRooms();
   }
   disconnectedCallback(){
+    this._editors?.delete(this);
+    this._editors=null;
+    this._usePreview=false;
+    this._pendingView=null;
+    this._pendingKey=null;
     if(this._roomsTimer)clearInterval(this._roomsTimer);
     this._roomsTimer=null;
     if(this._focusListener){
@@ -5935,6 +6176,7 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
     const next={...this._config,...patch};
     if(!this._pendingKey)this._pendingView=lbHistoryView(this);
     this._pendingKey=lbViewKey(next);
+    this._inputConfig=next;
     this._config=next;
     const e=new Event('config-changed',{bubbles:true,composed:true});
     e.detail={config:next};this.dispatchEvent(e);
@@ -5998,9 +6240,11 @@ class LueftungsberaterHistoryCardEditor extends HTMLElement {
       defaults.filter(key=>key.split("_")[0]===family);
     const defaultCurveColor=key=>lbHistoryDefaultColor(key);
     const label = key => lbT(this._hass, `history.editor.${key}`);
-    this.shadowRoot.innerHTML=`<style>.editor{display:grid;gap:11px;padding:8px 2px} label{display:flex;align-items:center;gap:9px;font-size:14px;min-height:40px}select{width:100%;background:var(--card-background-color);color:var(--primary-text-color);padding:10px;border:1px solid var(--divider-color);border-radius:8px}input[type=checkbox]{width:18px;height:18px;flex-shrink:0}input[type=color]{width:38px;height:32px;border:0;padding:0;background:none} .metric{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--divider-color)}.info{font-size:12px;color:var(--secondary-text-color)}</style><div class="editor">${lbSizing(this._hass,lbDisplaySettings(this._config),true)}<label>${lbEscape(label('instance'))}<select data-instance>${instances.map(([id,name])=>`<option value="${esc(id)}" ${id===instance?'selected':''}>${esc(name)}</option>`).join('')}</select></label><label>${lbEscape(label('room'))}<select data-entity>${instanceRooms.map(room=>`<option value="${esc(room.entity_id)}" ${!room.entity_id?'disabled':''} ${room.entity_id&&room.entity_id===selected?'selected':''}>${esc(room.room_name)}${room.available?'':` ${lbEscape(label('unavailable'))}`}${room.entity_id?'':` · ${lbEscape(label('unregistered'))}`}</option>`).join('')}</select></label><label>${lbEscape(lbT(this._hass, 'history.default_period'))}<select data-default-range>${[6,24,48,168,720].map(h=>`<option value="${h}" ${Number(this._config.hours||24)===h?'selected':''}>${lbEscape(lbT(this._hass, h <= 24 ? 'history.hours_short' : 'history.days_short', {count:h <= 24 ? h : h / 24}))}</option>`).join('')}</select></label><strong>${lbEscape(label('curves'))}</strong>${active.map(([key,label],index)=>`<div class="metric"><label><input type="checkbox" data-metric="${key}" ${chosen.includes(key)?'checked':''}/>${esc(lbHistoryLabel(this._hass,key))}</label><input type="color" aria-label="${esc(lbHistoryLabel(this._hass,key))}" data-color="${key}" value="${/^#[a-f0-9]{6}$/i.test(this._config.colors?.[key]||'')?this._config.colors[key]:defaultCurveColor(key,index)}"/></div>`).join('')}<p class="info">${lbEscape(label('help'))}</p><button type="button" data-export>${lbEscape(lbT(this._hass,"editor.export"))}</button><span data-export-status role="status"></span></div>`;
+    this.shadowRoot.innerHTML=`<style>.editor{display:grid;gap:11px;padding:8px 2px} label{display:flex;align-items:center;gap:9px;font-size:14px;min-height:40px}select{width:100%;background:var(--card-background-color);color:var(--primary-text-color);padding:10px;border:1px solid var(--divider-color);border-radius:8px}input[type=checkbox]{width:18px;height:18px;flex-shrink:0}input[type=color]{width:38px;height:32px;border:0;padding:0;background:none} .metric{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--divider-color)}.info{font-size:12px;color:var(--secondary-text-color)}</style><div class="editor">${lbSizing(this._hass,lbDisplaySettings(this._config),true)}<label>${lbEscape(label('instance'))}<select data-instance>${instances.map(([id,name])=>`<option value="${esc(id)}" ${id===instance?'selected':''}>${esc(name)}</option>`).join('')}</select></label><label>${lbEscape(label('room'))}<select data-entity>${instanceRooms.map(room=>`<option value="${esc(room.entity_id)}" ${!room.entity_id?'disabled':''} ${room.entity_id&&room.entity_id===selected?'selected':''}>${esc(room.room_name)}${room.available?'':` ${lbEscape(label('unavailable'))}`}${room.entity_id?'':` · ${lbEscape(label('unregistered'))}`}</option>`).join('')}</select></label><label>${lbEscape(lbT(this._hass, 'history.default_period'))}<select data-default-range>${[6,24,48,168,720].map(h=>`<option value="${h}" ${Number(this._config.hours||24)===h?'selected':''}>${lbEscape(lbT(this._hass, h <= 24 ? 'history.hours_short' : 'history.days_short', {count:h <= 24 ? h : h / 24}))}</option>`).join('')}</select></label><strong>${lbEscape(label('curves'))}</strong>${active.map(([key,label],index)=>`<div class="metric"><label><input type="checkbox" data-metric="${key}" ${chosen.includes(key)?'checked':''}/>${esc(lbHistoryLabel(this._hass,key))}</label><input type="color" aria-label="${esc(lbHistoryLabel(this._hass,key))}" data-color="${key}" value="${/^#[a-f0-9]{6}$/i.test(this._config.colors?.[key]||'')?this._config.colors[key]:defaultCurveColor(key,index)}"/></div>`).join('')}<p class="info">${lbEscape(label('help'))}</p><span data-export-range></span><button type="button" data-export>${lbEscape(lbT(this._hass,"editor.export"))}</button><span data-export-status role="status"></span></div>`;
+    this._showExportRange();
     this.shadowRoot.querySelector("[data-export]")?.addEventListener("click",()=>{
-      this.shadowRoot.querySelector("[data-export-status]").textContent=lbExport(this)?"":lbT(this._hass,"editor.export_empty");
+      lbExport(this);
+      this._showExportRange(true);
     });
     lbBindOptions(this.shadowRoot,change=>{
       const display_settings={...lbDisplaySettings(this._config)};

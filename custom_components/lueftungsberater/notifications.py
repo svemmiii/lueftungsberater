@@ -446,10 +446,12 @@ def _assistant_warning_fingerprint(
         )
 
     if mode in {"wettergefahr", "wetter_stark_nachteilig", "wetter_vorsicht"}:
+        # An empty warning feed does not change a station's ongoing hazard.
+        has_warning = warnings.warning_ids or warnings.weather_reason_key or warnings.official_close_instruction
         return (
             trigger,
             "weather_warning",
-            warnings.provider_domain,
+            warnings.provider_domain if has_warning else None,
             tuple(sorted(str(item) for item in warnings.warning_ids)),
             warnings.weather_reason_key,
             bool(warnings.official_close_instruction),

@@ -6,10 +6,11 @@ import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import logging
+import sqlite3
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time, async_track_state_change_event, async_track_time_interval,
@@ -19,7 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .air_quality import get_air_quality_tracker
 from .auto_providers import (
-    auto_forecast_next_update, uses_auto_warning, uses_auto_weather,
+    auto_forecast_next_update, auto_warning_data, uses_auto_warning, uses_auto_weather,
 )
 from .const import (
     CONF_MANUAL_OUTDOOR,
@@ -37,6 +38,7 @@ from .const import (
     CONF_OUTDOOR_O3,
     CONF_RAIN_NOW,
     CONF_RAIN_SOON,
+    CONF_WEATHER,
     CONF_WEATHER_DANGER,
     CONF_WARNING_SOURCE,
     CONF_WEATHER_REASON,
@@ -63,6 +65,8 @@ from .providers import (
 from .safety_state import async_apply_persistent_safety_state, async_check_nina_revisions
 
 _LOGGER = logging.getLogger(__name__)
+_MANUAL_TIMEOUT = 20
+_RETRY_DELAY = timedelta(minutes=1)
 
 
 @dataclass(slots=True)
@@ -148,15 +152,22 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         self._last_valid_mobile_location: EffectiveLocation | None = None
         self._automatic = None
         self._location_task = None
+        self._location_generation = 0
+        self._location_retry_at: datetime | None = None
+        self._manual_retries: dict[str, datetime] = {}
+        self._check_initial_details = False
         self._warning_transition_unsub = None
         self._warning_transition_at = None
         self._nina_retry = False
         self._nina_flush: asyncio.Handle | None = None
         self._nina_event = False
+        self._startup_nina_wake: asyncio.Event | None = None
         self._manual_starting = False
         self._manual_pending = False
         self._manual_task = None
         self._initial_refresh_completed = False
+        self._awaiting_automatic = False
+        self._awaiting_manual = False
 
     def _candidate_location(self) -> EffectiveLocation:
         """Return the throttled source candidate without jumping home on GPS loss."""
@@ -189,6 +200,7 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         return replace(previous or current, available=False)
 
     async def _async_update_data(self) -> OutsideSnapshot:
+        starting = self.hass.state in (CoreState.not_running, CoreState.starting)
         candidate_location = self._candidate_location()
         changed = materially_changed(self._accepted_location, candidate_location)
         previous = self._accepted_location
@@ -205,7 +217,11 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         if self._automatic is None and (uses_auto_weather(self.entry) or uses_auto_warning(self.entry)):
             from .auto_polling import AutomaticPolling
             self._automatic = AutomaticPolling(self.hass, self.entry, self.async_request_refresh)
-            await self._automatic.start(self._accepted_location or candidate_location)
+            location = self._accepted_location or candidate_location
+            if starting:
+                self._queue_automatic_start(location)
+            else:
+                await self._start_automatic(location, self._location_generation)
         elif changed and self._automatic is not None:
             # Only real moves or loss of location reach this path. Old-area
             # warnings must never be treated as current-area evidence while a
@@ -216,15 +232,23 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
             state.weather_available = False
             state.warning = None
             _clear_forecast(state)
-            if self._location_task is not None:
-                self._location_task.cancel()
-            self._location_task = self._create_background_task(
-                self._restart_automatic(candidate_location),
-                f"Lüftungsassistent location bootstrap {self.entry.entry_id}")
+            self._queue_automatic_start(candidate_location)
+        elif (self._started and self._location_retry_at is not None
+                and dt_util.utcnow() >= self._location_retry_at
+                and (self._location_task is None or self._location_task.done())):
+            self._queue_automatic_start(self._accepted_location or candidate_location)
         self._schedule_forecast_retry()
         if not self._initial_refresh_completed:
-            await async_refresh_hourly_forecast(self.hass, self.entry)
-            _, self._nina_retry = await async_refresh_nina_details(self.hass, self.entry)
+            self._awaiting_manual = (
+                (not uses_auto_weather(self.entry) and bool(self.entry.data.get(CONF_WEATHER))
+                 and self.hass.services.has_service("weather", "get_forecasts"))
+                or (_uses_home_assistant_nina(self.hass, self.entry)
+                    and self.hass.services.has_service("nina", "get_details"))
+            )
+            if not self._awaiting_manual:
+                self._check_initial_details = _uses_home_assistant_nina(self.hass, self.entry)
+                # Without a detail service this only reconciles the local slot cache.
+                _, self._nina_retry = await async_refresh_nina_details(self.hass, self.entry)
             self._initial_refresh_completed = True
         weather = weather_assessment(self.hass, self.entry)
         await async_check_nina_revisions(self.hass, self.entry, self._accepted_location)
@@ -236,6 +260,31 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         await async_apply_persistent_safety_state(
             self.hass, self.entry, weather, warnings
         )
+        if self._check_initial_details:
+            self._check_initial_details = False
+            if warnings.nina_details_missing:
+                self._manual_retries["nina"] = dt_util.utcnow() + _RETRY_DELAY
+        if self._location_retry_at is not None:
+            if uses_auto_warning(self.entry):
+                warnings.provider_error = "country_unresolved"
+            if uses_auto_weather(self.entry):
+                weather.forecast_error = "country_unresolved"
+        if "weather" in self._manual_retries:
+            weather.forecast_error = "manual_forecast_unavailable"
+            weather.forecast_data_status = "unavailable"
+        if "nina" in self._manual_retries:
+            warnings.provider_error = "nina_details_unavailable"
+        if self._awaiting_automatic or self._awaiting_manual or self._manual_retries:
+            weather.startup_pending = True
+            waiting_for_warnings = (
+                self._awaiting_automatic and uses_auto_warning(self.entry)
+                and auto_warning_data(self.hass, self.entry) is None
+            ) or (
+                self._awaiting_manual and _uses_home_assistant_nina(self.hass, self.entry)
+                and warnings.provider_availability.get(self.entry.data[CONF_WARNING_SOURCE]) is False
+            )
+            if waiting_for_warnings and not warnings.provider_error:
+                warnings.provider_error = "startup_pending"
         self._schedule_warning_transition(warnings)
         tracker = get_air_quality_tracker(self.hass, self.entry)
         if tracker is not None and weather.air_quality_values:
@@ -263,7 +312,7 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         try:
             await self.async_config_entry_first_refresh()
             self._replace_source_listener()
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             # A retry must create/start a fresh runtime, not reuse an object that
             # still claims it started successfully. Any listener installed before
             # the failure is local to this temporary object and can be removed now.
@@ -306,27 +355,121 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
             self._unsubs.append(async_track_time_interval(
                 self.hass, self._handle_nina_detail_tick, NINA_DETAILS_CACHE_MAX_AGE))
 
-    async def _restart_automatic(self, location):
-        await self._automatic.start(location)
-        if self._started:
-            await self.async_request_refresh()
+        if self._awaiting_manual:
+            self._queue_manual_refresh()
+
+    @callback
+    def _queue_automatic_start(self, location):
+        self._location_generation += 1
+        self._location_retry_at = None
+        self._awaiting_automatic = True
+        self._automatic.initial_warning_ready = self.async_refresh
+        if self._location_task is not None:
+            self._location_task.cancel()
+        self._location_task = self._create_background_task(
+            self._restart_automatic(location, self._location_generation),
+            f"Lüftungsassistent location bootstrap {self.entry.entry_id}",
+        )
+
+    async def _start_automatic(self, location, generation):
+        try:
+            await self._automatic.start(location)
+        except (sqlite3.Error, OSError) as exc:
+            if self._started and generation == self._location_generation:
+                self._awaiting_automatic = True
+                self._location_retry_at = dt_util.utcnow() + _RETRY_DELAY
+                _LOGGER.warning("Automatic provider setup failed (%s), retry scheduled", type(exc).__name__)
+
+    async def _restart_automatic(self, location, generation):
+        await self._start_automatic(location, generation)
+        if self._started and generation == self._location_generation:
+            if self._location_retry_at is None:
+                self._automatic.initial_warning_ready = None
+                self._awaiting_automatic = False
+            await self.async_refresh()
+
+    async def _manual_call(self, source, refresh, **kwargs):
+        """Bound each service independently. Keep failed sources pending until recovery."""
+        retries = getattr(self, "_manual_retries", {})
+        deferred = retries.get(source)
+        if deferred and dt_util.utcnow() < deferred and not kwargs.get("retry_new"):
+            return False, False
+        try:
+            async with asyncio.timeout(_MANUAL_TIMEOUT):
+                result = await refresh(self.hass, self.entry, **kwargs)
+        except TimeoutError:
+            _LOGGER.warning("Manual %s retrieval timed out, retry scheduled", source)
+        else:
+            if source == "nina" and (deferred or self._awaiting_manual):
+                self._check_initial_details = _uses_home_assistant_nina(self.hass, self.entry)
+            if result is not False and not (source == "weather" and deferred and result is None):
+                retries.pop(source, None)
+                return result
+        self._manual_retries[source] = dt_util.utcnow() + _RETRY_DELAY
+        return False, False
+
+    async def _initial_manual_sources(self) -> tuple[bool, bool]:
+        """Process new NINA slots while the first forecast is in flight."""
+        wake = self._startup_nina_wake = asyncio.Event()
+        forecast_ready = False
+
+        def forecast_finished(_task):
+            nonlocal forecast_ready
+            forecast_ready = True
+            wake.set()
+
+        first = True
+        changed = mismatch = False
+        try:
+            async with asyncio.TaskGroup() as group:
+                forecast = group.create_task(self._manual_call("weather", async_refresh_hourly_forecast))
+                forecast.add_done_callback(forecast_finished)
+                while self._started:
+                    wake.clear()
+                    if self._nina_flush is not None:
+                        # Wait for the complete batch of slots before releasing startup.
+                        await wake.wait()
+                    elif first or self._nina_event:
+                        first = False
+                        retry_new = self._nina_event
+                        self._nina_event = False
+                        changed, mismatch = await self._manual_call(
+                            "nina", async_refresh_nina_details, retry_new=retry_new
+                        )
+                        if self._started and changed and not forecast.done():
+                            await self.async_refresh()
+                    elif forecast_ready:
+                        break
+                    else:
+                        await wake.wait()
+        finally:
+            self._startup_nina_wake = None
+        return changed, mismatch
 
     async def _refresh_manual(self, *, retry: bool = False) -> None:
         while self._started:
             self._manual_pending = False
-            if not retry:
-                await async_refresh_hourly_forecast(self.hass, self.entry)
-            if not self._started:
-                return
-            if getattr(self, "_nina_event", False):
-                self._nina_event = False
-                changed, mismatch = await async_refresh_nina_details(self.hass, self.entry, retry_new=True)
+            initial = self._awaiting_manual
+            failed = set(getattr(self, "_manual_retries", ()))
+            if initial or ("weather" in failed and not retry):
+                # A recovering warning service must not wait behind a stalled forecast.
+                self._awaiting_manual = True
+                changed, mismatch = await self._initial_manual_sources()
             else:
-                changed, mismatch = await async_refresh_nina_details(self.hass, self.entry)
+                if not retry:
+                    await self._manual_call("weather", async_refresh_hourly_forecast)
+                if not self._started:
+                    return
+                if getattr(self, "_nina_event", False):
+                    self._nina_event = False
+                    changed, mismatch = await self._manual_call("nina", async_refresh_nina_details, retry_new=True)
+                else:
+                    changed, mismatch = await self._manual_call("nina", async_refresh_nina_details)
             if not self._started:
                 return
+            self._awaiting_manual = False
             self._nina_retry = mismatch and not retry
-            if changed:
+            if changed or initial or failed != set(getattr(self, "_manual_retries", ())):
                 # The slot event may already have used the debounce interval.
                 await self.async_refresh()
             else:
@@ -367,10 +510,12 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
     @callback
     def _handle_local_tick(self, _now):
         if self._started:
-            if self._nina_retry:
-                # One recheck on an existing tick, only after an ID mismatch.
+            due = {key for key, when in getattr(self, "_manual_retries", {}).items()
+                   if when <= dt_util.utcnow()}
+            if self._nina_retry or due:
+                # Reuse the minute tick for mismatched IDs and failed services.
                 self._nina_retry = False
-                self._queue_manual_refresh(retry=True)
+                self._queue_manual_refresh(retry="weather" not in due)
             self._create_background_task(self.async_request_refresh(),
                 f"Lüftungsassistent cache expiry {self.entry.entry_id}")
 
@@ -529,7 +674,10 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
 
     @callback
     def _refresh_changed_source(self, event: Event | None) -> None:
-        self._queue_manual_refresh()
+        if event is None and (wake := getattr(self, "_startup_nina_wake", None)) is not None:
+            wake.set()
+        else:
+            self._queue_manual_refresh()
         tracker = str(self.entry.data.get(CONF_LOCATION_TRACKER) or "")
         if tracker and event is not None and event.data.get("entity_id") == tracker:
             current = self._candidate_location()
@@ -556,6 +704,8 @@ class LueftungsberaterOutsideCoordinator(DataUpdateCoordinator[OutsideSnapshot])
         # Prevent already-queued callbacks from scheduling fresh work while the
         # coordinator tears down its listeners.
         self._started = False
+        self._location_generation += 1
+        self._location_retry_at = None
         self._nina_retry = False
         self._manual_pending = False
         self._nina_event = False
@@ -594,7 +744,7 @@ async def async_get_or_create_outside_coordinator(
     coordinator = LueftungsberaterOutsideCoordinator(hass, entry)
     try:
         await coordinator.async_start()
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         try:
             await coordinator.async_shutdown()
         except Exception:  # noqa: BLE001 - preserve the original setup error

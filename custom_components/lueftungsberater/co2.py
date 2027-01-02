@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import asyncio
 import logging
 import math
 from typing import Any
@@ -362,7 +363,7 @@ async def async_get_or_create_co2_tracker(
     tracker = RoomCo2Tracker(hass, entry, subentry)
     try:
         await tracker.async_initialize()
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         try:
             await tracker.async_stop()
         except Exception:  # noqa: BLE001 - preserve the original setup error

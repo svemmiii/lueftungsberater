@@ -1120,7 +1120,7 @@ async def async_get_or_create_tracker(hass: HomeAssistant, entry: ConfigEntry, s
     tracker = RoomAiringTracker(hass, entry, subentry)
     try:
         await tracker.async_initialize()
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         # async_initialize may already have installed listeners/timers before a
         # late Store write fails. Tear those down before propagating setup
         # failure, and never expose this partial tracker through hass.data.

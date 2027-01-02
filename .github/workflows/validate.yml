@@ -81,6 +81,9 @@ jobs:
           python -c "from importlib.metadata import version; print('homeassistant', version('homeassistant')); print('pytest-homeassistant-custom-component', version('pytest-homeassistant-custom-component')); print('pytest', version('pytest'))"
           python -c "import json; print('integration', json.load(open('custom_components/lueftungsberater/manifest.json', encoding='utf-8'))['version'])"
 
+      - name: Cold start with a saved dashboard and SQLite Recorder
+        run: python tools/check_recorder_startup.py
+
       - name: Run unit tests
         run: |
           python tools/prepare_region_tests.py
@@ -106,6 +109,9 @@ jobs:
       - name: Verify minimum Home Assistant version
         run: |
           python -c "from importlib.metadata import version; assert version('homeassistant') == '2026.6.0', version('homeassistant'); print('homeassistant', version('homeassistant'))"
+      - name: Cold start with a saved dashboard and SQLite Recorder
+        run: python tools/check_recorder_startup.py
+
       - name: Run unit tests against minimum supported HA
         run: |
           python tools/prepare_region_tests.py

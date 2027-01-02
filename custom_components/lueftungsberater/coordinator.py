@@ -1529,7 +1529,7 @@ class LueftungsberaterRoomCoordinator(DataUpdateCoordinator[RoomSnapshot]):
                 self._night_memory_end = None
             outside = await async_get_or_create_outside_coordinator(self.hass, self.entry)
             await self.async_config_entry_first_refresh()
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             self._started = False
             self._cancel_reason_deadline()
             while self._unsubs:
@@ -1727,7 +1727,7 @@ async def async_get_or_create_room_coordinator(hass: HomeAssistant, entry: Confi
     coordinator = LueftungsberaterRoomCoordinator(hass, entry, subentry)
     try:
         await coordinator.async_start()
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         try:
             await coordinator.async_shutdown()
         except Exception:  # noqa: BLE001 - preserve the original setup error

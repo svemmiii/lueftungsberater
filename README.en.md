@@ -137,7 +137,7 @@ The detailed guides are currently in German.
 | [Tailscale Remote](docs/REMOTE.md) | Setup, permissions, privacy and troubleshooting |
 | [Frequently asked questions](docs/FEHLERBEHEBUNG.md) | Common problems and reporting guidance |
 | [Translations](docs/UEBERSETZEN.md) | Language files, profile language and notifications |
-| [Changelog](CHANGELOG.md) | Changes by version, including v0.13.0 |
+| [Changelog](CHANGELOG.md) | Changes by version, including v0.13.1 |
 
 ## Report issues and contribute
 

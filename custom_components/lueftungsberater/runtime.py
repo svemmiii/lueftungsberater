@@ -1011,6 +1011,10 @@ def build_room_snapshot(
         )
         snapshot.air_recovered = tuple(k for k, v in grades.items() if v in {"good", "very_good"})
 
+    if getattr(weather, "startup_pending", False):
+        snapshot.result = _incomplete_data_safety_result(values, warning_context)
+        return snapshot
+
     if None in (ti, hi, ta, ha):
         # A fresh reading can disprove a recorded recovery even when the
         # remaining measurements are insufficient for a new recommendation.

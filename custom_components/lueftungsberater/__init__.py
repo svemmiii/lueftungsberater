@@ -1,15 +1,17 @@
 """Lüftungsassistent integration."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.collection import ItemNotFound
+from homeassistant.helpers.start import async_at_started
 
 from .language_packs import async_prepare_language
 from .airing import async_get_or_create_tracker, async_stop_entry_trackers
@@ -31,6 +33,7 @@ from .recorder_maintenance import (
     async_refresh_recorder_entity_index,
     async_register_recorder_retention,
     async_remove_recorder_entity_index,
+    recorder_maintenance_lock,
 )
 from .notifications import clear_assistant_notification_state
 from .outside import async_get_or_create_outside_coordinator, async_stop_outside_coordinator
@@ -421,7 +424,7 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
             )
             return True
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             await _async_cleanup_runtime_after_failed_setup(hass, entry)
             raise
 
@@ -436,7 +439,6 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await async_cleanup_orphaned_room_stores(hass, entry)
         except Exception:  # noqa: BLE001 - best-effort storage housekeeping
             _LOGGER.warning("Optional room storage cleanup failed for %s", entry.entry_id, exc_info=True)
-        entry.async_on_unload(async_register_recorder_retention(hass, entry))
 
         await async_get_or_create_air_quality_tracker(hass, entry)
         await async_get_or_create_outside_coordinator(hass, entry)
@@ -465,18 +467,11 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Room devices exist after platform setup. Apply only area choices explicitly
         # managed by v0.9.4; legacy rooms without an area key are left untouched.
         async_sync_room_device_areas(hass, entry)
-        # The entity registry is complete only after platform setup. Remember it so
-        # removed-room entity IDs can still be purged on the next reload, and apply
-        # the compact history policy once immediately instead of waiting until 05:30.
-        try:
-            await async_refresh_recorder_entity_index(hass, entry)
-            await async_purge_recorder_history(hass, {entry.entry_id})
-        except Exception:  # noqa: BLE001 - Recorder housekeeping must not unload active rooms
-            _LOGGER.warning("Optional Recorder maintenance failed for %s", entry.entry_id, exc_info=True)
         watch_history(hass, entry)
         entry.async_on_unload(entry.add_update_listener(_async_reload))
+        _schedule_recorder_maintenance(hass, entry)
         return True
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         if platform_setup_attempted:
             try:
                 await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
@@ -487,6 +482,32 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 )
         await _async_cleanup_runtime_after_failed_setup(hass, entry)
         raise
+
+
+async def _async_initial_recorder_maintenance(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    try:
+        async with recorder_maintenance_lock(hass):
+            await async_refresh_recorder_entity_index(hass, entry)
+            await async_purge_recorder_history(hass, {entry.entry_id})
+    except Exception:
+        _LOGGER.warning("Optional Recorder maintenance failed for %s", entry.entry_id, exc_info=True)
+
+
+@callback
+def _schedule_recorder_maintenance(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Recorder cannot drain its queue until Home Assistant has started."""
+    @callback
+    def start(_hass: HomeAssistant) -> None:
+        try:
+            entry.async_on_unload(async_register_recorder_retention(hass, entry))
+        except Exception:
+            _LOGGER.warning("Unable to schedule daily Recorder maintenance for %s", entry.entry_id, exc_info=True)
+        entry.async_create_background_task(
+            hass, _async_initial_recorder_maintenance(hass, entry),
+            f"Lüftungsassistent initial Recorder maintenance {entry.entry_id}", eager_start=False,
+        )
+
+    entry.async_on_unload(async_at_started(hass, start))
 
 
 async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:

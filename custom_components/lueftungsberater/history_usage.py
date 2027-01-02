@@ -32,6 +32,8 @@ from .recorder_maintenance import _async_purge_ids, _verified_history
 _RELOAD_EVENTS = ("automation_reloaded", "event_template_reloaded")
 _SCRIPT_EVENTS = (EVENT_SERVICE_REGISTERED, EVENT_SERVICE_REMOVED)
 _DELAY = 24 * 3600
+_DASHBOARD_RETRY = 5
+_MAX_DASHBOARD_RETRY = 600
 _CARD = "custom:lueftungsberater-history-card"
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ class Inventory(dict):
         self.hours = {}
         self.periods = {}
         self.uncertain = False
+        self.failures = {}
 
 
 def _inspect(configs, partial=False):
@@ -100,36 +103,68 @@ def _inspect(configs, partial=False):
     return cards, references
 
 
+async def _read_dashboard(hass, board):
+    if isinstance(board, LovelaceYAML):
+        # Read nested includes without firing another Lovelace event.
+        def read_yaml():
+            return load_yaml_dict(board.path, Secrets(Path(hass.config.config_dir)))
+
+        config = await hass.async_add_executor_job(read_yaml)
+    else:
+        try:
+            config = await board.async_load(False)
+        except ConfigNotFound:
+            if isinstance(board, LovelaceStorage) and (await board.async_get_info()).get("mode") == "auto-gen":
+                return None
+            raise
+    if not isinstance(config, Mapping) or ("views" in config and not isinstance(config["views"], list)):
+        raise ValueError("unreadable dashboard")
+    return config
+
+
 async def _dashboards(hass):
-    """Read the entire inventory. A failed read is never absence."""
+    """Keep positive evidence even when another dashboard is unreadable."""
     if hass.config.recovery_mode or hass.is_stopping:
         raise RuntimeError("configuration unavailable")
     data = hass.data[LOVELACE_DATA]
     inventory = dict(data.dashboards)
-    if not inventory or not set(data.yaml_dashboards).issubset(inventory):
+    expected = set(data.yaml_dashboards)
+    if not inventory and not expected:
         raise ValueError("incomplete dashboard inventory")
+    failures = dict.fromkeys(expected - inventory.keys(), "not loaded")
     configs = []
-    for board in inventory.values():
+    for path, board in inventory.items():
         try:
-            if isinstance(board, LovelaceYAML):
-                # Respect nested !include files without forcing another event.
-                def read_yaml(path):
-                    return load_yaml_dict(path, Secrets(Path(hass.config.config_dir)))
+            config = await _read_dashboard(hass, board)
+        except Exception as exc:
+            failures[path] = type(exc).__name__
+            continue
+        if config is not None:
+            configs.append(config)
+    cards, references = await hass.async_add_executor_job(_inspect, configs, True)
+    changed = (expected ^ set(data.yaml_dashboards)) | (inventory.keys() ^ data.dashboards.keys())
+    changed.update(path for path in inventory.keys() & data.dashboards.keys()
+                   if inventory[path] is not data.dashboards[path])
+    if changed:
+        # A dashboard can be registered while a YAML file is being read.
+        failures.update(dict.fromkeys(changed, "inventory changed"))
+        cards, references = Inventory(), set()
+    if failures:
+        cards.failures = failures
+        cards.uncertain = True
+    return cards, references
 
-                config = await hass.async_add_executor_job(read_yaml, board.path)
-            else:
-                config = await board.async_load(False)
-        except ConfigNotFound:
-            if isinstance(board, LovelaceStorage) and (await board.async_get_info()).get("mode") == "auto-gen":
-                continue
-            raise
-        if not isinstance(config, Mapping):
-            raise ValueError("unreadable dashboard")
-        configs.append(config)
-    result = await hass.async_add_executor_job(_inspect, configs, True)
-    if data.dashboards != inventory:
-        raise RuntimeError("inventory changed")
-    return result
+
+def _extend_plan(previous, partial):
+    """A missing dashboard may select other metrics in the same room."""
+    updated = previous.copy()
+    for sid, (keys, hours) in partial.items():
+        old, periods = previous.get(sid, (set(), {}))
+        combined = old | keys
+        updated[sid] = (combined, {
+            key: max(periods.get(key, 0), hours.get(key, 0)) for key in combined
+        })
+    return updated
 
 
 def _transition(previous, current, now):
@@ -336,7 +371,7 @@ class _DashboardUpdates:
 
 
 class HistoryUsage(_DashboardUpdates):
-    """One event subscriber per local entry. No visibility timer or polling."""
+    """Observe saved dashboard configurations, retrying failed reads only."""
 
     def __init__(self, hass, entry):
         self.entry = entry
@@ -354,6 +389,8 @@ class HistoryUsage(_DashboardUpdates):
         self.stopped = False
         self._waiting = {}
         self._unwatch = None
+        self._failures = {}
+        self._retry_delay = _DASHBOARD_RETRY
 
     @callback
     def _values_changed(self, event):
@@ -477,8 +514,24 @@ class HistoryUsage(_DashboardUpdates):
                 # A partially loaded dashboard, registry or store must never
                 # trigger an inferred removal or impair ordinary room advice.
                 _LOGGER.debug("History cleanup suspended because usage could not be verified")
-                # A subsequent dashboard update or restart rechecks the full inventory.
-                # Never add a background poll for templated or unsupported views.
+
+    async def _inventory(self, revision):
+        cards, references = await _dashboards(self.hass)
+        failures = getattr(cards, "failures", {})
+        if revision == self.generation and not self.stopped and not self.hass.is_stopping:
+            for path, reason in failures.items():
+                if self._failures.get(path) != reason:
+                    _LOGGER.warning(
+                        "Could not read dashboard %r (%s). History cleanup suspended until retry",
+                        path or "default", reason,
+                    )
+            self._failures = failures
+            if failures:
+                self.schedule(self._retry_delay)
+                self._retry_delay = min(self._retry_delay * 2, _MAX_DASHBOARD_RETRY)
+            else:
+                self._retry_delay = _DASHBOARD_RETRY
+        return cards, references
 
     async def active(self, cards, create=False):
         from .api import _external_history, _history_room_attributes, _resolve_history_room
@@ -552,6 +605,10 @@ class HistoryUsage(_DashboardUpdates):
                     await async_enable_history(hass, entry, sid, missing)
         if create:
             self.plan = plan
+            if self._failures:
+                for advisor, (room, missing, direct) in self._waiting.items():
+                    _, current, sources = waiting.get(advisor, (room, set(), {}))
+                    waiting[advisor] = (room, missing | current, {**direct, **sources})
             self._watch_missing(waiting)
         return active
 
@@ -577,10 +634,12 @@ class HistoryUsage(_DashboardUpdates):
                 if recent != saved:
                     await async_save_history_confirmed(hass, self.store, recent)
                     saved = recent
-            cards, references = await _dashboards(hass)
+            cards, references = await self._inventory(revision)
             active = await self.active(cards, create=revision == self.generation)
             if revision != self.generation:
                 # A superseded snapshot can prove use, never continuous absence.
+                if self.uncertain:
+                    raise ValueError("incomplete dashboard evidence")
                 registry = er.async_get(hass)
                 restored = saved.copy()
                 for uid, since in saved.items():
@@ -594,7 +653,11 @@ class HistoryUsage(_DashboardUpdates):
                 return
             plans = hass.data[DOMAIN].setdefault("history_plan", {})
             previous = plans.get(entry.entry_id, {})
-            updated = {**previous, **self.plan} if self.uncertain else self.plan
+            updated = self.plan
+            if self._failures:
+                updated = _extend_plan(previous, self.plan)
+            elif self.uncertain:
+                updated = {**previous, **self.plan}
             plans[entry.entry_id] = updated
             if previous != updated:
                 async_dispatcher_send(hass, f"{DOMAIN}_history_plan_{entry.entry_id}", previous, updated)
@@ -654,6 +717,10 @@ class HistoryUsage(_DashboardUpdates):
                 sid, metric = owned[uid]
                 if await self.retire(sid, metric, uid, revision):
                     state.pop(uid)
+                elif self.uncertain:
+                    # The final read failed after the initial inventory was complete.
+                    await async_save_history_confirmed(hass, self.store, dict.fromkeys(state))
+                    return
                 else:
                     state[uid] = now
         finally:
@@ -685,7 +752,7 @@ class HistoryUsage(_DashboardUpdates):
                 return False
             batch = self._verification if self._verification is not None else {}
             if not batch:
-                cards, references = await _dashboards(hass)
+                cards, references = await self._inventory(revision)
                 active = await self.active(cards)
                 if self.uncertain:
                     return False

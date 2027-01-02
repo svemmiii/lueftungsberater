@@ -64,13 +64,21 @@ Bei älteren Installationen können noch überholte Hilfssensoren aus einer frü
 
 ## Wechsel der Außenquelle
 
-Für Ozon, NO₂, PM₂,₅ und PM₁₀ verbindet die Karte die verfügbaren Messungen deines Außensensors und der Modellquelle in zeitlicher Reihenfolge. Diagramm und CSV verwenden dieselbe Reihe. Nur passende Einheiten werden kombiniert. Bei einem Ausfall beider Quellen bleibt eine Lücke.
+Die Karte ordnet die verfügbaren Außenwerte nach Messzeit und kombiniert nur passende Einheiten. Diagramm, Zeitcursor und CSV verwenden dieselbe Reihe. Orange markiert eine aufgezeichnete Unterbrechung nach einem gültigen Wert, bis wieder eine Quelle liefert. Ein stiller Sensor oder ein fehlgeschlagener Abruf allein belegt keinen Ausfall.
+
+Wenn Home Assistant zwei unterschiedliche Außenwerte auf denselben Zeitraumstart setzt, prüft die Karte zuerst den Verlauf im Speicher. Fehlt die Reihenfolge, liest sie bis zu 24 Stunden früheren lokalen Verlauf. Quellen mit gleichem zulässigem Beginn werden gemeinsam abgefragt. Bleibt die Reihenfolge unklar, beginnt die Kurve mit dem ersten belegten Messwert. Übernommene Anfangswerte zählen im CSV-Export nie als neue Messungen.
+
+Ältere Historienhelfer konnten Messungen des Außensensors zeitversetzt kopieren. Die Karte fasst solche Paare beim Lesen zusammen, wenn Raum, Messgröße und Einheiten passen, die Direktquelle feststeht und mindestens zwei Messungen in derselben Reihenfolge mit jeweils höchstens fünf Sekunden Versatz wiederkehren. Es darf kein anderer Messwert dazwischenliegen. Gekennzeichnete Ersatzquellen und eigenständige Direktmessungen bleiben erhalten, auch bei gleichem Zahlenwert.
+
+Ohne gespeicherte Quellkennung bleibt die Zuordnung eine Näherung. Einzelne verspätete Kopien können daher weiterhin sichtbar sein. Die Karte ändert keine Recorder-Daten und ergänzt keine fehlenden Messungen.
 
 ## Fenster, Datum und Export
 
 - Wähle im Editor die Fensterphasen und stelle die Deckkraft ein. Überlappende Öffnungen ergeben eine zusammenhängende Fläche. Ohne verwertbaren Verlauf ist der Zustand unbekannt. Eine fehlende Markierung allein belegt kein geschlossenes Fenster.
 - Wähle einen Kalendertag in der Karte. Die Ansicht folgt der eingestellten Zeitzone und endet heute spätestens zum aktuellen Zeitpunkt. Die Rückkehr zur Liveansicht stellt die vorherige Dauer wieder her.
-- Für den CSV-Export öffnest du die Einstellungen der Historienkarte und wartest, bis die Daten vorliegen. Die Datei enthält ausschließlich ausgewählte Reihen aus dem geladenen Zeitraum. Der Dateiname verwendet den lokalen Kalendertag. Während einer Änderung muss die zugehörige Karte ihre neue Konfiguration bereits übernommen haben. Sind mehrere Karten identisch konfiguriert und ist die laufende Karte nicht eindeutig zu erkennen, bleibt der Export gesperrt. Ein am Abfragebeginn übernommener vorheriger Zustand erzeugt keine neue Messzeile. Gleiche Messwerte mit eigenen aufgezeichneten Zeitpunkten bleiben erhalten. UTC-Zeitstempel, Messgröße mit eindeutigem Schlüssel, Wert und Einheit sind durch Semikola getrennt. Lücken bleiben leer. Der Export erzeugt keine neue Aufzeichnung.
+- Öffne zum CSV-Export die Einstellungen der Historienkarte. Am Exportknopf siehst du die verwendete Ansicht, den Tag oder die Dauer und die Zeitzone. Solange du nichts änderst, gilt die Auswahl auf dem Dashboard, auch bei einem vorübergehend gewählten Zeitraum. Bei einer neuen Karte, einer Änderung im Editor oder einer Zeitwahl in der Vorschau gilt deren angezeigter Zeitraum.
+- Warte, bis die Daten geladen sind. Der Editor meldet getrennt, wenn die Ansicht fehlt oder mehrdeutig ist, der Abruf noch läuft oder fehlgeschlagen ist oder der Zeitraum keine Messwerte enthält. Bei unklarer Zuordnung wird keine Datei ausgegeben.
+- Die CSV enthält die ausgewählten Reihen. Der Dateiname verwendet den lokalen Kalendertag, die Messzeiten stehen in UTC. Semikolons trennen Zeitpunkt, Messgröße mit Schlüssel, Wert und Einheit. Ein vom Vortag übernommener Zustand erzeugt keine neue Messzeile. Unbekannte Werte bleiben leer. Der Export löst keine Aufzeichnung aus.
 
 ## Letzte Karte entfernt
 
@@ -82,4 +90,4 @@ Die Frist von 24 Stunden beginnt, sobald die Integration belegen kann, dass kein
 
 Wenn sich eine Aufzeichnung keiner eigenen Historienhilfe sicher zuordnen lässt, bleibt die gesamte Reihe bis zur regulären Bereinigung durch Home Assistant erhalten. Das betrifft zum Beispiel leere Zeilen ohne nachvollziehbaren Bezug zum vorherigen Zustand.
 
-Ein Dashboard, das sich nicht vollständig lesen lässt oder dynamisch zusammengesetzt wird, kann die Bereinigung verhindern. Prüfe bei Änderungen an YAML-Dateien die neu geladene Dashboard-Konfiguration. Der nächste Start prüft den Bestand erneut. Eigene Automationen außerhalb von Home Assistant sind für die Integration nicht einsehbar. Wenn du eine interne Hilfe dafür dauerhaft selbst verwendest, mache die Entität in der Entitätsverwaltung sichtbar.
+Kann die Integration ein Dashboard nicht lesen, zeichnet sie für die übrigen erkannten Karten weiter auf. Die Bereinigung pausiert. Das Protokoll nennt das betroffene Dashboard. Die Integration prüft es nach fünf Sekunden erneut und verdoppelt bei wiederholten Fehlern den Abstand bis auf zehn Minuten. Sobald alle Dashboards wieder lesbar sind, beginnt für nachweislich ungenutzte Helfer eine neue Frist von 24 Stunden. Auch dynamisch zusammengesetzte Karten können die Bereinigung verhindern. Eigene Automationen außerhalb von Home Assistant sind für die Integration nicht einsehbar. Wenn du eine interne Hilfe dafür dauerhaft selbst verwendest, mache die Entität in der Entitätsverwaltung sichtbar.

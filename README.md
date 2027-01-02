@@ -135,7 +135,7 @@ Ohne Tailscale-Remote bleiben deine Raum- und Home-Assistant-Sensordaten lokal. 
 | [Tailscale-Remote](docs/REMOTE.md) | Einrichtung, Berechtigungen, Datenschutz und Fehlerfälle |
 | [Häufige Fragen](docs/FEHLERBEHEBUNG.md) | Typische Probleme und Hinweise zur Fehlermeldung |
 | [Übersetzen](docs/UEBERSETZEN.md) | Sprachdateien, Profilsprache und Benachrichtigungen |
-| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.13.0 |
+| [Änderungen](CHANGELOG.md) | Änderungen pro Version, einschließlich v0.13.1 |
 
 ## Probleme melden und mithelfen
 

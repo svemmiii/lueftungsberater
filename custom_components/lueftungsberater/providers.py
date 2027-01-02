@@ -9,6 +9,7 @@ import math
 import re
 from typing import Any
 
+from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     UnitOfPrecipitationDepth,
@@ -16,7 +17,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, State, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceNotSupported, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import (
@@ -195,6 +196,7 @@ class WeatherAssessment:
     # outage without inventing pseudo entity IDs.
     provider_available: bool | None = None
     safety_source_key: str | None = None
+    startup_pending: bool = False
 
 
 @dataclass(slots=True)
@@ -841,12 +843,8 @@ def _short_term_forecast_outlook(
 
 async def async_refresh_hourly_forecast(
     hass: HomeAssistant, entry: ConfigEntry, *, force: bool = False
-) -> None:
-    """Refresh the selected weather entity's hourly forecast, if supported.
-
-    Forecasts are optional. Unsupported providers or temporary failures must never
-    make the normal current-condition advice unavailable.
-    """
+) -> bool | None:
+    """Return False on retrieval errors. Hourly support remains optional."""
     if uses_auto_weather(entry):
         return
     weather_entity_id = entry.data.get(CONF_WEATHER)
@@ -885,12 +883,31 @@ async def async_refresh_hourly_forecast(
             blocking=True,
             return_response=True,
         )
-    except Exception as exc:  # noqa: BLE001 - forecast support is optional
-        _LOGGER.debug("Hourly forecast unavailable for %s: %s", weather_entity_id, exc)
+    except (ServiceNotFound, ServiceNotSupported):
         return
+    except TimeoutError:
+        raise
+    except ServiceValidationError as exc:
+        if exc.translation_key in {"unsupported_forecast_type", "entity_does_not_support_this_service"}:
+            return
+        _LOGGER.debug("Hourly forecast unavailable for %s: %s", weather_entity_id, exc)
+        return False
+    except HomeAssistantError as exc:
+        # State-only weather sources have no entity to answer HA's service.
+        _LOGGER.debug("Forecast service unavailable for %s: %s", weather_entity_id, exc)
+        response = None
+    except Exception as exc:  # noqa: BLE001
+        _LOGGER.debug("Hourly forecast unavailable for %s: %s", weather_entity_id, exc)
+        return False
 
     entity_response = response.get(weather_entity_id) if isinstance(response, dict) else None
     raw_forecast = entity_response.get("forecast") if isinstance(entity_response, dict) else None
+    if not isinstance(raw_forecast, list):
+        state = hass.states.get(weather_entity_id)
+        features = state.attributes.get("supported_features") if state else None
+        if isinstance(features, int) and features & WeatherEntityFeature.FORECAST_HOURLY:
+            return False
+        return
     normalized = _normalize_hourly_forecast(hass, weather_entity_id, raw_forecast)
     # A successful empty response is authoritative: keeping an older forecast
     # would make the advisor act on data the provider has explicitly stopped
@@ -901,6 +918,7 @@ async def async_refresh_hourly_forecast(
         "updated": now,
         "forecast": normalized,
     }
+    return True
 
 def _discover_dwd_radar_entities(
     hass: HomeAssistant,
@@ -2119,6 +2137,8 @@ async def async_refresh_nina_details(
                     blocking=True,
                     return_response=True,
                 )
+            except TimeoutError:
+                raise
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Unable to fetch NINA details for %s", entity_id, exc_info=True)
                 continue
@@ -2867,8 +2887,14 @@ def _manual_warning_assessment(
         assessed = _evaluate_nina_like_entities(
             hass, entry, entity_ids, nina=source_entry.domain == "nina"
         )
-        if source_entry.domain == "nina" and assessed.nina_details_missing:
-            result.provider_availability[source] = False
+        if source_entry.domain == "nina":
+            if assessed.nina_details_missing:
+                result.provider_availability[source] = False
+            # An unavailable slot at startup is not an authoritative empty feed.
+            result.nina_details_missing = assessed.nina_details_missing or not any(
+                (slot := hass.states.get(entity_id)) and slot.state in {"on", "off"}
+                for entity_id in entity_ids if entity_id.startswith("binary_sensor.")
+            )
 
     result.weather_caution = assessed.weather_caution and not assessed.weather_danger
     result.weather_danger = assessed.weather_danger
@@ -3239,6 +3265,7 @@ def _merge_warning_assessments(
     result.hard_safety_expires_at = max(expiries) if expiries and all(expiries) else None
     result.source_entities.update(automatic.source_entities)
     result.source_entities.update(manual.source_entities)
+    result.nina_details_missing = manual.nina_details_missing
     # A simultaneous all-clear from one provider must not become a *hazard*
     # ID of the other provider. When hard instructions exist, track only their
     # actual warning IDs, not the unrelated cancellation's new message ID.

@@ -30,6 +30,9 @@ jobs:
         run: |
           python --version
           python -c "from importlib.metadata import version; print('homeassistant', version('homeassistant')); print('pytest-homeassistant-custom-component', version('pytest-homeassistant-custom-component')); print('pytest', version('pytest'))"
+      - name: Cold start with a saved dashboard and SQLite Recorder
+        run: python tools/check_recorder_startup.py
+
       - name: Run unit tests against latest
         run: |
           python tools/prepare_region_tests.py
